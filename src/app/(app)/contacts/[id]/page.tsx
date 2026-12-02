@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Mail, Phone, MapPin, Plus, X, Home, AlertTriangle } from "lucide-react";
+import { Mail, Phone, MapPin, Plus, X, Home, AlertTriangle, Merge } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { Card, PageHeader, Badge, Input, Button } from "@/components/ui";
+import { Card, PageHeader, Badge, Input, Button, LinkButton } from "@/components/ui";
 import SubmitButton from "@/components/SubmitButton";
 import DeleteButton from "@/components/DeleteButton";
 import ContactForm from "@/components/ContactForm";
@@ -122,7 +122,14 @@ export default async function ContactDetailPage({
       <PageHeader
         title={c.display_name}
         subtitle={[c.city, c.state].filter(Boolean).join(", ") || undefined}
-        actions={<DeleteButton action={deleteAction} label="Delete contact" confirmText={`Delete ${c.display_name}? This cannot be undone.`} />}
+        actions={
+          <>
+            <LinkButton href={`/contacts/${id}/merge`} variant="secondary" size="sm">
+              <Merge size={14} /> Merge
+            </LinkButton>
+            <DeleteButton action={deleteAction} label="Delete contact" confirmText={`Delete ${c.display_name}? This cannot be undone.`} className="w-full" />
+          </>
+        }
       />
 
       {/* Quick facts */}

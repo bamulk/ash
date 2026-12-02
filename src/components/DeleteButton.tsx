@@ -7,10 +7,12 @@ export default function DeleteButton({
   action,
   label = "Delete",
   confirmText = "Delete this item? This cannot be undone.",
+  className,
 }: {
   action: () => void | Promise<void>;
   label?: string;
   confirmText?: string;
+  className?: string;
 }) {
   return (
     <form
@@ -19,7 +21,7 @@ export default function DeleteButton({
         if (!confirm(confirmText)) e.preventDefault();
       }}
     >
-      <Button type="submit" variant="danger" size="sm">
+      <Button type="submit" variant="danger" size="sm" className={className}>
         <Trash2 size={14} /> {label}
       </Button>
     </form>

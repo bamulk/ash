@@ -301,3 +301,18 @@ export async function parseAndCreateContactAction(
     display_name: data.display_name,
   };
 }
+
+export async function mergeContactsAction(keepId: string, removeId: string) {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("merge_contacts", {
+    p_keep: keepId,
+    p_remove: removeId,
+  });
+  if (error) throw new Error(error.message);
+  revalidatePath("/contacts");
+  revalidatePath(`/contacts/${keepId}`);
+  revalidatePath("/pipeline");
+  revalidatePath("/transactions");
+  revalidatePath("/marketing");
+  redirect(`/contacts/${keepId}`);
+}

@@ -3,6 +3,7 @@ import Image from "next/image";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient as createAnonClient } from "@/lib/supabase/server";
 import { Button } from "@/components/ui";
+import { findContactIdByUnsubscribeToken } from "@/lib/unsubscribe";
 import { unsubscribeAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -21,10 +22,12 @@ export default async function UnsubscribePage({
   const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY
     ? createAdminClient()
     : await createAnonClient();
+  const contactId = await findContactIdByUnsubscribeToken(supabase, token);
+  if (!contactId) notFound();
   const { data: contact } = await supabase
     .from("contacts")
     .select("display_name, emails, unsubscribed_at")
-    .eq("unsubscribe_token", token)
+    .eq("id", contactId)
     .maybeSingle();
   if (!contact) notFound();
 

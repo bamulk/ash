@@ -2,6 +2,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient as createAnonClient } from "@/lib/supabase/server";
+import { findContactIdByUnsubscribeToken } from "@/lib/unsubscribe";
 
 /**
  * Record an unsubscribe. Uses the service-role client when available so
@@ -15,12 +16,15 @@ export async function unsubscribeAction(token: string, formData: FormData) {
     ? createAdminClient()
     : await createAnonClient();
 
+  const contactId = await findContactIdByUnsubscribeToken(supabase, token);
+  if (!contactId) return;
+
   const { error } = await supabase
     .from("contacts")
     .update({
       unsubscribed_at: new Date().toISOString(),
       unsubscribe_reason: reason,
     })
-    .eq("unsubscribe_token", token);
+    .eq("id", contactId);
   if (error) throw new Error(error.message);
 }
