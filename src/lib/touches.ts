@@ -19,6 +19,7 @@ import {
   renderTemplate,
   sendOne,
   wrapHtml,
+  tagValue,
 } from "./resend";
 
 export type TouchKind =
@@ -267,7 +268,7 @@ export async function notifyNewLead({
     reply_to: contactEmail,
     tags: [
       { name: "touch_kind", value: "internal_lead_notice" },
-      { name: "lead_email", value: contactEmail },
+      { name: "lead_email", value: tagValue(contactEmail) },
     ],
   });
 }

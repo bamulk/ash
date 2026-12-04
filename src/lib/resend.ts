@@ -45,6 +45,16 @@ export function defaultFrom(): string {
   return process.env.RESEND_FROM_EMAIL!.trim();
 }
 
+/**
+ * Resend tags may only hold ASCII letters, numbers, underscores and dashes
+ * (max 256 chars). Anything else (spaces, em dashes, @) makes Resend reject
+ * the whole batch with a 422, so squash it to underscores.
+ */
+export function tagValue(raw: string): string {
+  const v = String(raw || "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 256);
+  return v || "none";
+}
+
 export function appUrl(): string {
   const raw = (process.env.NEXT_PUBLIC_APP_URL || "https://ashley-stone-homes.vercel.app").trim();
   return raw.replace(/\/$/, "");

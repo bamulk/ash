@@ -14,6 +14,7 @@ import {
   toHtmlIfPlain,
   wrapHtml,
   type ResendEmail,
+  tagValue,
 } from "@/lib/resend";
 import type { Contact, SegmentCriteria } from "@/lib/types";
 
@@ -368,7 +369,7 @@ export async function sendCampaignEmailAction(id: string) {
         },
         tags: [
           { name: "campaign_id", value: id },
-          { name: "campaign_name", value: campaign.name.slice(0, 100) },
+          { name: "campaign_name", value: tagValue(campaign.name) },
         ],
       },
     });
