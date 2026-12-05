@@ -89,14 +89,14 @@ export function PageHeader({
 }) {
   return (
     <div className="flex items-start sm:items-center justify-between gap-4 flex-col sm:flex-row pb-4 border-b border-border-strong">
-      <div>
-        <h1 className="text-3xl text-foreground">{title}</h1>
+      <div className="min-w-0 max-w-full">
+        <h1 className="text-3xl text-foreground [overflow-wrap:anywhere]">{title}</h1>
         {subtitle && (
-          <p className="text-sm text-muted mt-1">{subtitle}</p>
+          <p className="text-sm text-muted mt-1 [overflow-wrap:anywhere]">{subtitle}</p>
         )}
       </div>
       {actions && (
-        <div className="grid grid-cols-2 sm:flex sm:flex-row gap-2 w-full sm:w-auto">
+        <div className="grid grid-cols-2 sm:flex sm:flex-row gap-2 w-full sm:w-auto sm:shrink-0">
           {actions}
         </div>
       )}

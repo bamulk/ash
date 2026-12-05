@@ -347,11 +347,11 @@ export default async function ContactDetailPage({
           <h2 className="text-sm font-medium mb-3">Marketing touches</h2>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {campaigns.map((cc, i) => (
-              <div key={i} className="flex items-center justify-between py-2 text-sm">
-                <Link href={`/marketing/campaigns/${cc.campaigns?.id}`} className="hover:underline">
+              <div key={i} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <Link href={`/marketing/campaigns/${cc.campaigns?.id}`} className="min-w-0 [overflow-wrap:anywhere] hover:underline">
                   {cc.campaigns?.name ?? "Campaign"}
                 </Link>
-                <span className="text-slate-400">
+                <span className="text-slate-400 shrink-0 whitespace-nowrap">
                   {cc.status}
                   {cc.touched_at ? ` · ${formatDate(cc.touched_at)}` : ""}
                 </span>

@@ -256,11 +256,11 @@ export default async function CampaignDetailPage({
       {segment ? (
         <Card className="p-4">
           <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-            <div>
-              <h2 className="text-sm font-medium">
+            <div className="min-w-0">
+              <h2 className="text-sm font-medium [overflow-wrap:anywhere]">
                 Target: <Link href={`/marketing/segments/${segment.id}`} className="text-brand hover:underline">{segment.name}</Link>
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-500 dark:text-slate-400 [overflow-wrap:anywhere]">
                 {describeCriteria(segment.criteria)} · {matched.length} contacts
               </p>
             </div>

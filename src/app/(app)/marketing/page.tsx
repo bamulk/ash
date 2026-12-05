@@ -157,11 +157,11 @@ export default async function MarketingPage() {
               <Link
                 key={s.id}
                 href={`/marketing/segments/${s.id}`}
-                className="flex items-center justify-between p-4 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                className="flex items-center justify-between gap-3 p-4 hover:bg-slate-50 dark:hover:bg-slate-800/50"
               >
-                <div>
-                  <div className="font-medium">{s.name}</div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                <div className="min-w-0">
+                  <div className="font-medium [overflow-wrap:anywhere]">{s.name}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 [overflow-wrap:anywhere]">
                     {describeCriteria(
                       (s as Segment).criteria,
                       (s as Segment).criteria.tag_id
@@ -170,7 +170,7 @@ export default async function MarketingPage() {
                     )}
                   </div>
                 </div>
-                <Badge tone="planned">
+                <Badge tone="planned" className="shrink-0 whitespace-nowrap">
                   <Users size={12} className="mr-1" /> {segCount((s as Segment).criteria)}
                 </Badge>
               </Link>
@@ -243,19 +243,19 @@ export default async function MarketingPage() {
                 <Link
                   key={c.id}
                   href={`/marketing/campaigns/${c.id}`}
-                  className="flex items-center justify-between p-4 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                  className="flex items-center justify-between gap-3 p-4 hover:bg-slate-50 dark:hover:bg-slate-800/50"
                 >
-                  <div>
-                    <div className="font-medium flex items-center gap-2">
-                      {c.name}
-                      <span className="text-xs text-slate-400">{KIND_LABEL[(c as Campaign).kind]}</span>
+                  <div className="min-w-0">
+                    <div className="font-medium flex flex-wrap items-baseline gap-x-2">
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{c.name}</span>
+                      <span className="text-xs text-slate-400 shrink-0">{KIND_LABEL[(c as Campaign).kind]}</span>
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 [overflow-wrap:anywhere]">
                       {seg ? seg.name : "No segment"}
                       {(c as Campaign).scheduled_date ? ` · ${formatDate((c as Campaign).scheduled_date)}` : ""}
                     </div>
                   </div>
-                  <Badge tone={(c as Campaign).status}>{(c as Campaign).status.replace("_", " ")}</Badge>
+                  <Badge tone={(c as Campaign).status} className="shrink-0 whitespace-nowrap">{(c as Campaign).status.replace("_", " ")}</Badge>
                 </Link>
               );
             })}
