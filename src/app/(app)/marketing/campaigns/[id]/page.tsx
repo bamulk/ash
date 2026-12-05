@@ -230,7 +230,11 @@ export default async function CampaignDetailPage({
             <span className="text-xs text-slate-500 dark:text-slate-400">
               Real send goes to every reachable contact in the segment.
             </span>
-            {resendOn && camp.email_subject && camp.email_body ? (
+            {camp.email_sent_at ? (
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Sent {formatDate(camp.email_sent_at)}. A campaign can only be sent once.
+              </span>
+            ) : resendOn && camp.email_subject && camp.email_body ? (
               <ConfirmForm
                 action={sendEmail}
                 confirmText={`Send this email to ${emailable.length} ${emailable.length === 1 ? "contact" : "contacts"}? This cannot be undone.`}
