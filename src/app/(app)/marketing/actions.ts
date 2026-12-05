@@ -268,7 +268,7 @@ export async function sendCampaignEmailAction(id: string) {
 
   const { data: campaign } = await supabase
     .from("campaigns")
-    .select("id, name, segment_id, email_subject, email_body, email_from, email_reply_to")
+    .select("id, name, segment_id, email_subject, email_body, email_from, email_reply_to, email_sent_at")
     .eq("id", id)
     .single();
   if (!campaign) throw new Error("Campaign not found");
@@ -276,6 +276,26 @@ export async function sendCampaignEmailAction(id: string) {
   if (!campaign.email_subject || !campaign.email_body) {
     throw new Error("Add a subject and body to this campaign before sending");
   }
+  if (campaign.email_sent_at) {
+    throw new Error(alreadySentMessage(campaign.email_sent_at));
+  }
+
+  // Claim the send before mailing anyone. Only one request can set
+  // email_sent_at while it is still empty, so a double click, or a second
+  // press when the page didn't refresh, can't mail the list twice.
+  const nowIso = new Date().toISOString();
+  const { data: claimed, error: claimError } = await supabase
+    .from("campaigns")
+    .update({ email_sent_at: nowIso })
+    .eq("id", id)
+    .is("email_sent_at", null)
+    .select("id");
+  if (claimError) throw new Error(claimError.message);
+  if (!claimed?.length) throw new Error(alreadySentMessage(null));
+  const releaseClaim = async () => {
+    await supabase.from("campaigns").update({ email_sent_at: null }).eq("id", id);
+    revalidatePath(`/marketing/campaigns/${id}`);
+  };
 
   const { data: segment } = await supabase
     .from("segments")
@@ -300,7 +320,6 @@ export async function sendCampaignEmailAction(id: string) {
     tagsByContact
   );
 
-  const nowIso = new Date().toISOString();
   const base = appUrl();
   const skipped: {
     campaign_id: string;
@@ -375,7 +394,22 @@ export async function sendCampaignEmailAction(id: string) {
     });
   }
 
-  const results = await sendMany(toSend.map((t) => t.payload));
+  let results: Awaited<ReturnType<typeof sendMany>>;
+  try {
+    results = await sendMany(toSend.map((t) => t.payload));
+  } catch (err) {
+    await releaseClaim();
+    throw err;
+  }
+  // If Resend accepted nothing (bad key, sender or tag), nobody was mailed,
+  // so let the campaign be sent again once the problem is fixed. Once
+  // anyone was mailed the claim stays, even if saving results fails below.
+  if (toSend.length && !results.some((r) => !r.error)) {
+    await releaseClaim();
+    throw new Error(
+      `No emails were sent. Resend said: ${results.find((r) => r.error)?.error ?? "unknown error"}`
+    );
+  }
   const sentRows = toSend.map((t, i) => ({
     campaign_id: id,
     contact_id: t.contact.id,
@@ -397,4 +431,15 @@ export async function sendCampaignEmailAction(id: string) {
     .update({ status: "done", email_sent_at: nowIso })
     .eq("id", id);
   revalidatePath(`/marketing/campaigns/${id}`);
+}
+
+function alreadySentMessage(sentAt: string | null): string {
+  const when = sentAt
+    ? ` on ${new Date(sentAt).toLocaleString("en-US", {
+        timeZone: "America/Los_Angeles",
+        dateStyle: "medium",
+        timeStyle: "short",
+      })}`
+    : "";
+  return `This campaign was already sent${when}. It can't be sent twice.`;
 }
