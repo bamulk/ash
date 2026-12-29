@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth";
 import type { ActionResult } from "@/lib/postcards";
 import { matchContacts } from "@/lib/segments";
+import { joinNameTokens, newsletterNames } from "@/lib/greeting";
 import {
   appUrl,
   defaultFrom,
@@ -263,9 +264,9 @@ export async function sendTestEmailAction(
   const unsubUrl = `${appUrl()}/unsubscribe/${match?.unsubscribe_token || "test-" + id.slice(0, 8)}`;
 
   const vars = { first_name: "Test", display_name: "Test Recipient", last_name: "" };
-  const subject = `[TEST] ${renderTemplate(campaign.email_subject, vars)}`;
+  const subject = `[TEST] ${renderTemplate(joinNameTokens(campaign.email_subject), vars)}`;
   const html = wrapHtml(
-    renderTemplate(toHtmlIfPlain(campaign.email_body), vars),
+    renderTemplate(joinNameTokens(toHtmlIfPlain(campaign.email_body)), vars),
     unsubUrl
   );
 
@@ -358,6 +359,8 @@ export async function sendCampaignEmailAction(id: string) {
   );
 
   const base = appUrl();
+  const subjectTemplate = joinNameTokens(campaign.email_subject);
+  const bodyTemplate = joinNameTokens(toHtmlIfPlain(campaign.email_body));
   const skipped: {
     campaign_id: string;
     contact_id: string;
@@ -399,14 +402,10 @@ export async function sendCampaignEmailAction(id: string) {
     }
 
     const unsubUrl = `${base}/unsubscribe/${c.unsubscribe_token}`;
-    const vars = {
-      display_name: c.display_name,
-      first_name: c.first_name,
-      last_name: c.last_name,
-    };
-    const subject = renderTemplate(campaign.email_subject!, vars);
+    const vars = newsletterNames(c);
+    const subject = renderTemplate(subjectTemplate, vars);
     const bodyHtml = wrapHtml(
-      renderTemplate(toHtmlIfPlain(campaign.email_body!), vars),
+      renderTemplate(bodyTemplate, vars),
       unsubUrl
     );
     toSend.push({

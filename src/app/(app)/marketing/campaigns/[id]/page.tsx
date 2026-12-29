@@ -196,7 +196,7 @@ export default async function CampaignDetailPage({
 
         <form action={updateEmail} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-3">
-            <Field label="Subject" hint="You can use {first_name} or {display_name} tokens.">
+            <Field label="Subject" hint="Type {first_name} where the name should go. Couples and families read naturally, like “Alissa and Anthony” or “Clayton family”. {display_name} gives the full name.">
               <Input name="email_subject" defaultValue={camp.email_subject ?? ""} placeholder="Hi {first_name} — a quick spring update" />
             </Field>
             <Field label="From" hint="Optional override; must be a verified Resend domain.">
@@ -206,7 +206,7 @@ export default async function CampaignDetailPage({
           <Field label="Reply-to" hint="Replies go here instead of the From address. Leave blank for no override.">
             <Input name="email_reply_to" type="email" defaultValue={camp.email_reply_to ?? ""} placeholder="ashleystonehomes@gmail.com" />
           </Field>
-          <Field label="Body" hint="Plain text or basic HTML. {first_name} is replaced per contact. Unsubscribe link is added automatically.">
+          <Field label="Body" hint="Plain text or basic HTML. {first_name} works here too. Unsubscribe link is added automatically.">
             <Textarea name="email_body" rows={10} defaultValue={camp.email_body ?? ""} placeholder={"Hi {first_name},\n\nI wanted to share a quick update on the Sacramento market…\n\n— Ashley"} />
           </Field>
           <div className="flex justify-end">

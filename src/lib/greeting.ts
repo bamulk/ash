@@ -59,3 +59,30 @@ export function greetingName(c: NameParts): string {
   if (/\sfamily$/i.test(display)) return display.replace(/family$/i, "family");
   return words(display)[0];
 }
+
+// The values a newsletter fills its {display_name}, {first_name} and
+// {last_name} tokens with. {first_name} gets the greeting name, so couples
+// and families read naturally; "there" when there is no usable name.
+export function newsletterNames(c: NameParts): {
+  display_name: string;
+  first_name: string;
+  last_name: string;
+} {
+  return {
+    display_name: clean(c.display_name),
+    first_name: greetingName(c) || "there",
+    last_name: clean(c.last_name),
+  };
+}
+
+// "{first_name} {last_name}" means the full name. With the greeting name in
+// {first_name} it would read "Clayton family Family" or "David and Shannon
+// & Shannon Gale", so the pair becomes {display_name}. Token forms match
+// renderTemplate in resend.ts: single or double braces, optional inner
+// spaces, any letter case. Everything else stays exactly as it was.
+const FIRST_THEN_LAST =
+  /\{\{?\s*first_name\s*\}?\}(?:\s|&nbsp;)+\{\{?\s*last_name\s*\}?\}/gi;
+
+export function joinNameTokens(template: string): string {
+  return template.replace(FIRST_THEN_LAST, "{display_name}");
+}
