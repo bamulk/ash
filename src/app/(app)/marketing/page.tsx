@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { Megaphone, Filter, Plus, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { PageHeader, Card, Badge, Field, Input, Select } from "@/components/ui";
+import { PageHeader, Card, Badge, Field, Input, Select, LinkButton } from "@/components/ui";
 import SubmitButton from "@/components/SubmitButton";
 import { matchContacts, describeCriteria } from "@/lib/segments";
 import { formatDate } from "@/lib/format";
+import { getSessionProfile } from "@/lib/session";
+import { STATUS_LABEL, STATUS_TONE, SIZES, formatPacificTime, type PostcardStatus, type PostcardSize } from "@/lib/postcards";
 import type { Contact, Segment, Campaign, SegmentCriteria, Transaction } from "@/lib/types";
 import { createSegmentAction, createCampaignAction } from "./actions";
 
@@ -19,8 +21,17 @@ const KIND_LABEL: Record<string, string> = {
 
 export default async function MarketingPage() {
   const supabase = await createClient();
-  const [{ data: segments }, { data: campaigns }, { data: contacts }, { data: tags }, { data: links }, { data: txns }] =
-    await Promise.all([
+  const [
+    { data: segments },
+    { data: campaigns },
+    { data: contacts },
+    { data: tags },
+    { data: links },
+    { data: txns },
+    session,
+    { data: postcardOrders },
+    { data: postcardSettings },
+  ] = await Promise.all([
       supabase.from("segments").select("*").order("created_at", { ascending: false }),
       supabase
         .from("campaigns")
@@ -32,6 +43,13 @@ export default async function MarketingPage() {
       supabase.from("tags").select("id, name, color").order("name"),
       supabase.from("contact_tags").select("contact_id, tag_id"),
       supabase.from("transactions").select("id, contact_id, client_name, closed_date"),
+      getSessionProfile(),
+      supabase
+        .from("postcard_orders")
+        .select("id, created_at, name, audience, size, recipient_count, status")
+        .order("created_at", { ascending: false })
+        .limit(3),
+      supabase.from("postcard_settings").select("live").eq("id", 1).maybeSingle(),
     ]);
 
   const tagsByContact = new Map<string, Set<string>>();
@@ -152,6 +170,51 @@ export default async function MarketingPage() {
           </Card>
         </section>
       )}
+
+      <section className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="font-display text-2xl text-foreground">Postcards</h2>
+            <p className="text-sm text-muted mt-1">
+              Mail real postcards to your contacts or to the homes around an address.
+            </p>
+          </div>
+          {session.isAdmin && (
+            <LinkButton href="/marketing/postcards/new" className="min-h-11 w-full sm:w-auto">
+              Order postcards
+            </LinkButton>
+          )}
+        </div>
+        {!postcardSettings?.live && (
+          <p className="text-sm text-muted">Practice mode is on. Nothing is mailed or charged.</p>
+        )}
+        {(postcardOrders ?? []).length > 0 && (
+          <Card className="divide-y divide-border">
+            {(postcardOrders ?? []).map((o) => (
+              <Link
+                key={o.id}
+                href={`/marketing/postcards/${o.id}`}
+                className="flex items-center justify-between gap-3 p-4 hover:bg-sand"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{o.name}</div>
+                  <div className="text-xs text-muted">
+                    {o.recipient_count.toLocaleString("en-US")}{" "}
+                    {o.audience === "neighborhood" ? "homes" : "cards"} ·{" "}
+                    {SIZES[o.size as PostcardSize]?.label ?? o.size} · {formatPacificTime(o.created_at)}
+                  </div>
+                </div>
+                <Badge tone={STATUS_TONE[o.status as PostcardStatus]} className="shrink-0 whitespace-nowrap">
+                  {STATUS_LABEL[o.status as PostcardStatus] ?? o.status}
+                </Badge>
+              </Link>
+            ))}
+          </Card>
+        )}
+        <Link href="/marketing/postcards" className="inline-flex min-h-11 items-center text-sm text-foreground underline">
+          All postcard orders
+        </Link>
+      </section>
 
       {/* Segments */}
       <section className="space-y-4">
