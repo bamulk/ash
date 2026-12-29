@@ -21,6 +21,7 @@ export default function TransactionForm({
   const [price, setPrice] = useState(d.sold_price?.toString() ?? "");
   const [pct, setPct] = useState(d.commission_pct?.toString() ?? "");
   const [gci, setGci] = useState(d.gci?.toString() ?? "");
+  const [dealType, setDealType] = useState<string>(d.deal_type ?? "");
 
   // Auto-fill GCI from price × commission% unless the user has typed one.
   function recalc(nextPrice: string, nextPct: string) {
@@ -56,12 +57,31 @@ export default function TransactionForm({
           <Input type="date" name="closed_date" defaultValue={d.closed_date ?? ""} />
         </Field>
         <Field label="Deal type">
-          <Select name="deal_type" defaultValue={d.deal_type ?? ""}>
+          <Select name="deal_type" defaultValue={d.deal_type ?? ""} onChange={(e) => setDealType(e.target.value)}>
             <option value="">—</option>
             <option value="buyer">Buyer side</option>
             <option value="seller">Seller side</option>
           </Select>
         </Field>
+        {dealType === "buyer" && (
+          <div className="sm:col-span-2">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2">
+              <input
+                key={String(!!d.no_anniversary_email)}
+                type="checkbox"
+                name="no_anniversary_email"
+                defaultChecked={!!d.no_anniversary_email}
+                className="mt-0.5 h-5 w-5 shrink-0"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm text-foreground">No anniversary email for this home</span>
+                <span className="block text-xs text-soft">
+                  Tick this if they have moved. Homes later sold through Ashley are skipped on their own.
+                </span>
+              </span>
+            </label>
+          </div>
+        )}
         <Field label="Source of business">
           <Input name="source_of_business" defaultValue={d.source_of_business ?? ""} placeholder="SOI, Previous Client, Referral…" />
         </Field>

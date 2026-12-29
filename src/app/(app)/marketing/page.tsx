@@ -8,7 +8,9 @@ import { formatDate } from "@/lib/format";
 import { getSessionProfile } from "@/lib/session";
 import { STATUS_LABEL, STATUS_TONE, SIZES, formatPacificTime, type PostcardStatus, type PostcardSize } from "@/lib/postcards";
 import type { Contact, Segment, Campaign, SegmentCriteria, Transaction } from "@/lib/types";
+import { skipsAnniversary } from "@/lib/anniversaries";
 import { createSegmentAction, createCampaignAction } from "./actions";
+import { AutoEmailsPanel } from "./_AutoEmails";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +33,7 @@ export default async function MarketingPage() {
     session,
     { data: postcardOrders },
     { data: postcardSettings },
+    autoEmailRes,
   ] = await Promise.all([
       supabase.from("segments").select("*").order("created_at", { ascending: false }),
       supabase
@@ -42,7 +45,9 @@ export default async function MarketingPage() {
         .select("id, display_name, role, city, state, zip, emails, phones, birthday"),
       supabase.from("tags").select("id, name, color").order("name"),
       supabase.from("contact_tags").select("contact_id, tag_id"),
-      supabase.from("transactions").select("id, contact_id, client_name, closed_date"),
+      supabase
+        .from("transactions")
+        .select("id, contact_id, client_name, closed_date, deal_type, address, no_anniversary_email"),
       getSessionProfile(),
       supabase
         .from("postcard_orders")
@@ -50,7 +55,9 @@ export default async function MarketingPage() {
         .order("created_at", { ascending: false })
         .limit(3),
       supabase.from("postcard_settings").select("live").eq("id", 1).maybeSingle(),
+      supabase.from("auto_email_settings").select("enabled").eq("id", 1).maybeSingle(),
     ]);
+  const autoEmails = autoEmailRes.error || !autoEmailRes.data ? null : autoEmailRes.data.enabled === true;
 
   const tagsByContact = new Map<string, Set<string>>();
   for (const l of links ?? []) {
@@ -91,8 +98,9 @@ export default async function MarketingPage() {
       ? thisYear
       : new Date(now.getFullYear() + 1, m - 1, d);
   }
-  const anniversaries: Milestone[] = ((txns ?? []) as Transaction[])
-    .filter((t) => t.closed_date)
+  const allTxns = (txns ?? []) as Transaction[];
+  const anniversaries: Milestone[] = allTxns
+    .filter((t) => t.closed_date && !skipsAnniversary(t, allTxns))
     .map((t) => {
       const monthDay = (t.closed_date as string).slice(5);
       const next = nextOccurrence(monthDay);
@@ -138,8 +146,9 @@ export default async function MarketingPage() {
 
       {/* Upcoming anniversaries + birthdays — the one thing this page needs
           to surface besides segments and campaigns. */}
-      {upcomingMilestones.length > 0 && (
-        <section className="space-y-3">
+      <section className="space-y-3">
+        {upcomingMilestones.length > 0 && (
+          <>
           <div className="flex items-end justify-between">
             <div>
               <h2 className="font-display text-2xl text-foreground">Upcoming touches</h2>
@@ -168,8 +177,16 @@ export default async function MarketingPage() {
               </Link>
             ))}
           </Card>
-        </section>
-      )}
+          </>
+        )}
+        {autoEmails === null ? (
+          <p role="alert" className="text-sm text-brand">
+            Could not check whether automatic emails are on. Reload the page.
+          </p>
+        ) : (
+          <AutoEmailsPanel enabled={autoEmails} isAdmin={session.isAdmin} />
+        )}
+      </section>
 
       <section className="space-y-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

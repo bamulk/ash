@@ -221,6 +221,7 @@ export type Transaction = {
   admin_fee: number | null;
   agent_share: number | null;
   notes: string | null;
+  no_anniversary_email: boolean;
   created_at: string;
 };
 

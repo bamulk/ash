@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth";
+import type { ActionResult } from "@/lib/postcards";
 import { matchContacts } from "@/lib/segments";
 import {
   appUrl,
@@ -40,6 +42,41 @@ function criteriaFromForm(formData: FormData): SegmentCriteria {
   const search = str(formData.get("search"));
   if (search) crit.search = search;
   return crit;
+}
+
+/**
+ * The owner's switch for every email the daily timer sends on its own
+ * (birthdays, home anniversaries, home-value follow-ups). Turning it on
+ * needs the timer and Resend set up; turning it off never needs anything.
+ * Error messages name a missing setting, never its value.
+ */
+export async function setAutoEmailsAction(on: boolean): Promise<ActionResult> {
+  const { supabase, user } = await requireAdmin();
+  const enabled = on === true;
+
+  if (enabled) {
+    const missing = !process.env.CRON_SECRET?.trim()
+      ? "CRON_SECRET"
+      : !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+        ? "SUPABASE_SERVICE_ROLE_KEY"
+        : !isResendConfigured()
+          ? process.env.RESEND_API_KEY?.trim()
+            ? "RESEND_FROM_EMAIL"
+            : "RESEND_API_KEY"
+          : null;
+    if (missing) {
+      return { ok: false, error: `Automatic emails cannot be sent yet. Add ${missing} in Vercel and redeploy first.` };
+    }
+  }
+
+  const { data: savedRows, error } = await supabase
+    .from("auto_email_settings")
+    .update({ enabled, updated_at: new Date().toISOString(), updated_by: user.id })
+    .eq("id", 1)
+    .select("id");
+  if (error || !savedRows?.length) return { ok: false, error: "Could not change the setting. Try again." };
+  revalidatePath("/marketing");
+  return { ok: true, message: enabled ? "Automatic emails are on." : "Automatic emails are off." };
 }
 
 export async function createSegmentAction(formData: FormData) {

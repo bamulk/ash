@@ -31,6 +31,7 @@ function dealFields(formData: FormData) {
     admin_fee: num(formData.get("admin_fee")),
     agent_share: num(formData.get("agent_share")),
     notes: str(formData.get("notes")),
+    no_anniversary_email: deal_type === "buyer" && !!formData.get("no_anniversary_email"),
   };
 }
 

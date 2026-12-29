@@ -21,6 +21,7 @@ import {
   wrapHtml,
   tagValue,
 } from "./resend";
+import { greetingName } from "./greeting";
 
 export type TouchKind =
   | "drip_welcome"
@@ -118,12 +119,12 @@ const TEMPLATES: Record<TouchKind, Template> = {
     ].join("\n"),
   },
   anniversary: {
-    subject: "{first_name} — a year in your home 🏡",
+    // Subject and the {anniversary_opening} sentence depend on the number
+    // of years and whether there is a name: see anniversaryParts().
+    subject: "",
     body: [
       paragraph("Hi {first_name},"),
-      paragraph(
-        "Hard to believe it&rsquo;s already been a year (or more!) since we closed on your home. I hope it&rsquo;s been treating you well."
-      ),
+      paragraph("{anniversary_opening}"),
       paragraph(
         "Little housekeeping note: this is a good time to check your HVAC filter, test smoke detectors, and glance at your homeowner&rsquo;s insurance renewal. And if you&rsquo;ve ever wondered what your home might sell for today, just reply &mdash; I&rsquo;ll pull fresh comps for your street, no obligation."
       ),
@@ -132,6 +133,7 @@ const TEMPLATES: Record<TouchKind, Template> = {
     ].join("\n"),
   },
   birthday: {
+    // Without a name the subject is "Happy birthday 🎉" (see sendTouch).
     subject: "Happy birthday, {first_name} 🎉",
     body: [
       paragraph("Hi {first_name},"),
@@ -145,6 +147,22 @@ const TEMPLATES: Record<TouchKind, Template> = {
 };
 
 /**
+ * Anniversary subject + first sentence. `years` is whole years since the
+ * closing; anything else (missing, 0, a fraction) gets the dateless wording.
+ * Without a name the subject starts with a capital and has no "{name}, ".
+ */
+function anniversaryParts(years: number | null | undefined, hasName: boolean): { subject: string; opening: string } {
+  const known = typeof years === "number" && Number.isInteger(years) && years >= 1;
+  const span = !known ? null : years === 1 ? "a year" : `${years} years`;
+  const tail = span ? `${span} in your home 🏡` : "happy home anniversary 🏡";
+  const subject = hasName ? `{first_name}, ${tail}` : tail.charAt(0).toUpperCase() + tail.slice(1);
+  const opening = span
+    ? `Hard to believe it&rsquo;s already been ${span} since we closed on your home. I hope it&rsquo;s been treating you well.`
+    : "Happy home anniversary! I hope the place has been treating you well.";
+  return { subject, opening };
+}
+
+/**
  * Render + send one scheduled touch to a contact. Returns the Resend
  * message id on success, or throws. The caller is responsible for
  * marking the queue row sent/errored.
@@ -153,6 +171,7 @@ export async function sendTouch({
   kind,
   contact,
   unsubscribeToken,
+  years,
 }: {
   kind: TouchKind;
   contact: {
@@ -163,6 +182,8 @@ export async function sendTouch({
     emails: string[];
   };
   unsubscribeToken: string;
+  /** Anniversary only: whole years since the closing. */
+  years?: number | null;
 }): Promise<string> {
   if (!isResendConfigured()) throw new Error("Resend not configured");
   const to = (contact.emails || []).find((e) => /@/.test(e));
@@ -171,19 +192,30 @@ export async function sendTouch({
   const template = TEMPLATES[kind];
   if (!template) throw new Error(`Unknown touch kind: ${kind}`);
 
+  const name = greetingName(contact);
   const vars: TemplateVars = {
     display_name: contact.display_name,
-    first_name: contact.first_name || contact.display_name.split(/\s+/)[0] || "",
+    first_name: name || "there",
     last_name: contact.last_name,
   };
 
+  let subjectTemplate = template.subject;
+  let bodyTemplate = template.body;
+  if (kind === "anniversary") {
+    const parts = anniversaryParts(years, !!name);
+    subjectTemplate = parts.subject;
+    bodyTemplate = bodyTemplate.replace("{anniversary_opening}", () => parts.opening);
+  } else if (kind === "birthday" && !name) {
+    subjectTemplate = "Happy birthday 🎉";
+  }
+
   const unsubUrl = `${appUrl()}/unsubscribe/${unsubscribeToken}`;
-  const html = wrapHtml(renderTemplate(template.body, vars), unsubUrl);
+  const html = wrapHtml(renderTemplate(bodyTemplate, vars), unsubUrl);
 
   return sendOne({
     from: defaultFrom(),
     to,
-    subject: renderTemplate(template.subject, vars),
+    subject: renderTemplate(subjectTemplate, vars),
     html,
     reply_to: "ashleystonehomes@gmail.com",
     headers: {
@@ -249,7 +281,7 @@ export async function notifyNewLead({
       `<h3 style="margin:24px 0 8px;font-family:Jost,sans-serif;">RentCast AVM</h3>`,
       avmBlock,
       paragraph(
-        `They&rsquo;re on the auto drip (welcome now, market update in 7 days, nudge in 30). If you reply or they book a call, that&rsquo;s on top.`
+        `They get a welcome email now. If automatic emails are turned on in the app, they also get a market update in 7 days and a nudge in 30. If you reply or they book a call, that&rsquo;s on top.`
       ),
       paragraph(
         `<a href="${appUrl()}/contacts" style="color:#8a1c2b;">Open in Ashley Stone Homes</a>`
