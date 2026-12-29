@@ -22,7 +22,6 @@ export default function AddressAutocomplete({
   streetName = "street",
   streetLabel = "Street",
   streetHint = "Start typing — addresses autofill city/state/ZIP.",
-  onChange,
 }: {
   defaultStreet?: string;
   defaultCity?: string;
@@ -32,8 +31,6 @@ export default function AddressAutocomplete({
   streetName?: string;
   streetLabel?: string;
   streetHint?: string;
-  /** Optional: told about every change, for forms that keep their own state. */
-  onChange?: (v: { street: string; city: string; state: string; zip: string }) => void;
 }) {
   const [street, setStreet] = useState(defaultStreet);
   const [city, setCity] = useState(defaultCity);
@@ -41,8 +38,6 @@ export default function AddressAutocomplete({
   const [zip, setZip] = useState(defaultZip);
 
   const streetRef = useRef<HTMLInputElement>(null);
-  const current = { street, city, state: stateCode, zip };
-  const report = (patch: Partial<typeof current>) => onChange?.({ ...current, ...patch });
 
   usePlacesAutocomplete(
     streetRef,
@@ -68,12 +63,6 @@ export default function AddressAutocomplete({
       if (newCity) setCity(newCity);
       if (newState) setStateCode(newState);
       if (newZip) setZip(newZip);
-      report({
-        ...(newStreet ? { street: newStreet } : {}),
-        ...(newCity ? { city: newCity } : {}),
-        ...(newState ? { state: newState } : {}),
-        ...(newZip ? { zip: newZip } : {}),
-      });
     }
   );
 
@@ -86,30 +75,18 @@ export default function AddressAutocomplete({
             name={streetName}
             autoComplete="off"
             value={street}
-            onChange={(e) => {
-              setStreet(e.target.value);
-              report({ street: e.target.value });
-            }}
+            onChange={(e) => setStreet(e.target.value)}
           />
         </Field>
       </div>
       <Field label="City">
-        <Input name="city" value={city} onChange={(e) => {
-            setCity(e.target.value);
-            report({ city: e.target.value });
-          }} />
+        <Input name="city" value={city} onChange={(e) => setCity(e.target.value)} />
       </Field>
       <Field label="State">
-        <Input name="state" value={stateCode} onChange={(e) => {
-            setStateCode(e.target.value);
-            report({ state: e.target.value });
-          }} />
+        <Input name="state" value={stateCode} onChange={(e) => setStateCode(e.target.value)} />
       </Field>
       <Field label="ZIP">
-        <Input name="zip" value={zip} onChange={(e) => {
-            setZip(e.target.value);
-            report({ zip: e.target.value });
-          }} />
+        <Input name="zip" value={zip} onChange={(e) => setZip(e.target.value)} />
       </Field>
     </>
   );

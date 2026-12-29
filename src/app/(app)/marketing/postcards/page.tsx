@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionProfile } from "@/lib/session";
-import { isThanksIoConfigured } from "@/lib/thanksio";
+import { click2mailEnv, isClick2MailConfigured } from "@/lib/click2mail";
 import { Badge, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { STATUS_LABEL, STATUS_TONE, SIZES, formatPacificTime, type PostcardStatus, type PostcardSize } from "@/lib/postcards";
 import { ModePanel, ReturnAddressForm } from "./_PostcardSettings";
@@ -36,7 +36,7 @@ export default async function PostcardsPage() {
       </div>
       <PageHeader
         title="Postcards"
-        subtitle="Real postcards mailed by thanks.io, to your contacts or to the homes around an address."
+        subtitle="Real postcards mailed by Click2Mail, to your contacts or to a mailing list."
         actions={
           session.isAdmin ? (
             <LinkButton href="/marketing/postcards/new" className="col-span-2 min-h-11">
@@ -48,7 +48,7 @@ export default async function PostcardsPage() {
 
       {session.isAdmin && (
         <>
-          <ModePanel live={!!settings?.live} hasKey={isThanksIoConfigured()} />
+          <ModePanel live={!!settings?.live} hasKey={isClick2MailConfigured()} testSystem={click2mailEnv() === "stage"} />
 
           <section className="space-y-4">
             <div>

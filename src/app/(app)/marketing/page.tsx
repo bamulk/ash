@@ -176,7 +176,7 @@ export default async function MarketingPage() {
           <div className="min-w-0">
             <h2 className="font-display text-2xl text-foreground">Postcards</h2>
             <p className="text-sm text-muted mt-1">
-              Mail real postcards to your contacts or to the homes around an address.
+              Mail real postcards through Click2Mail to your contacts or to a mailing list.
             </p>
           </div>
           {session.isAdmin && (

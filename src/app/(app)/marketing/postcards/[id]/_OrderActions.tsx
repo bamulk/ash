@@ -1,79 +1,112 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
 import type { ActionResult } from "@/lib/postcards";
-import { cancelPostcardOrderAction, refreshPostcardOrderAction } from "../actions";
+import { cancelPostcardOrderAction, placePostcardOrderAction, refreshPostcardOrderAction } from "../actions";
 
-export default function OrderActions({
-  id,
-  canCancelNow,
-  cancelConfirm,
-  checkLabel,
-  showCheck,
-}: {
-  id: string;
-  canCancelNow: boolean;
-  cancelConfirm: string;
-  checkLabel: string;
-  showCheck: boolean;
-}) {
+function Result({ result }: { result: ActionResult | null }) {
+  if (!result) return null;
+  if (result.ok) return result.message ? <p className="text-sm text-muted">{result.message}</p> : null;
+  return (
+    <p role="alert" className="text-sm text-brand">
+      {result.error}
+    </p>
+  );
+}
+
+function useRun() {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [result, setResult] = useState<ActionResult | null>(null);
-
+  const busy = useRef(false);
   function run(fn: () => Promise<ActionResult>) {
+    if (busy.current) return;
+    busy.current = true;
     setResult(null);
     start(async () => {
       try {
-        const r = await fn();
-        setResult(r);
-        router.refresh();
+        setResult(await fn());
       } catch {
         setResult({ ok: false, error: "Could not reach the app. Check your connection and try again." });
+      } finally {
+        busy.current = false;
+        router.refresh();
       }
     });
   }
+  return { pending, result, run, isBusy: () => busy.current };
+}
 
-  if (!canCancelNow && !showCheck) return null;
-
+export function PlaceButton({
+  id,
+  approvedCents,
+  live,
+  label,
+  confirmText,
+}: {
+  id: string;
+  approvedCents: number;
+  live: boolean;
+  label: string;
+  confirmText: string | null;
+}) {
+  const { pending, result, run, isBusy } = useRun();
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
-        {showCheck && (
-          <Button
-            type="button"
-            variant="secondary"
-            className="min-h-11"
-            disabled={pending}
-            onClick={() => run(() => refreshPostcardOrderAction(id))}
-          >
-            {pending ? "Checking…" : checkLabel}
-          </Button>
-        )}
-        {canCancelNow && (
-          <Button
-            type="button"
-            variant="danger"
-            className="min-h-11"
-            disabled={pending}
-            onClick={() => {
-              if (confirm(cancelConfirm)) run(() => cancelPostcardOrderAction(id));
-            }}
-          >
-            Cancel this order
-          </Button>
-        )}
-      </div>
-      {result &&
-        (result.ok ? (
-          result.message ? <p className="text-sm text-muted">{result.message}</p> : null
-        ) : (
-          <p role="alert" className="text-sm text-brand">
-            {result.error}
-          </p>
-        ))}
+    <div className="space-y-2">
+      <Button
+        type="button"
+        className="min-h-11 w-full whitespace-normal sm:w-auto"
+        disabled={pending}
+        onClick={() => {
+          if (isBusy()) return;
+          if (confirmText && !confirm(confirmText)) return;
+          run(() => placePostcardOrderAction({ id, approvedCents, live }));
+        }}
+      >
+        {pending ? "Saving…" : label}
+      </Button>
+      <Result result={result} />
+    </div>
+  );
+}
+
+export function CancelButton({ id, label, confirmText }: { id: string; label: string; confirmText: string }) {
+  const { pending, result, run, isBusy } = useRun();
+  return (
+    <div className="space-y-2">
+      <Button
+        type="button"
+        variant="danger"
+        className="min-h-11 w-full sm:w-auto"
+        disabled={pending}
+        onClick={() => {
+          if (isBusy()) return;
+          if (confirm(confirmText)) run(() => cancelPostcardOrderAction(id));
+        }}
+      >
+        {pending ? "Cancelling…" : label}
+      </Button>
+      <Result result={result} />
+    </div>
+  );
+}
+
+export function CheckButton({ id, label }: { id: string; label: string }) {
+  const { pending, result, run } = useRun();
+  return (
+    <div className="space-y-2">
+      <Button
+        type="button"
+        variant="secondary"
+        className="min-h-11 w-full sm:w-auto"
+        disabled={pending}
+        onClick={() => run(() => refreshPostcardOrderAction(id))}
+      >
+        {pending ? "Checking…" : label}
+      </Button>
+      <Result result={result} />
     </div>
   );
 }

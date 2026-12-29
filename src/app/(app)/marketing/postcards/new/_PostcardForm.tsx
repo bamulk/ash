@@ -3,37 +3,49 @@
 import Link from "next/link";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
 import { Button, Field, Input, Textarea } from "@/components/ui";
-import AddressAutocomplete from "@/components/AddressAutocomplete";
 import { matchContacts, type MatchableContact } from "@/lib/segments";
 import type { SegmentCriteria } from "@/lib/types";
 import {
-  FIRST_NAME_TOKEN,
-  MAX_HOMES,
+  MAX_CARDS,
   MESSAGE_MAX,
   NAME_MAX,
+  ORDERABLE_SIZES,
   SIZES,
   buildRecipients,
-  formatCents,
+  hasFirstNameToken,
+  parseAddressCsv,
+  type OrderableSize,
   type PostcardAudience,
   type PostcardDraft,
-  type PostcardSize,
-  type QuoteResult,
+  type PostcardRecipient,
+  type SkippedRow,
 } from "@/lib/postcards";
-import { orderPostcardsAction, quotePostcardsAction } from "../actions";
-import FrontImage from "./_FrontImage";
+import { createPostcardOrderAction } from "../actions";
+import { BackArt, FrontArt, type ReturnAddress } from "./_CardArt";
 
-export type FormContact = MatchableContact & {
-  first_name: string | null;
-  street: string | null;
+export type FormContact = MatchableContact & { street: string | null };
+
+export type FormInitial = {
+  name: string;
+  audience: PostcardAudience;
+  segment_id: string;
+  size: OrderableSize;
+  front_image_url: string | null;
+  message: string;
+  qr_url: string;
 };
 
-type Quote = Extract<QuoteResult, { ok: true }>;
-type Address = { street: string; city: string; state: string; zip: string };
+type ListState = {
+  fileName: string;
+  recipients: PostcardRecipient[];
+  skipped: SkippedRow[];
+  error: string | null;
+};
 
-const selectClass =
-  "w-full min-h-11 border border-border px-3 py-2 text-base text-foreground bg-surface";
-const QUICK_COUNTS = [100, 200, 300, 500];
+const selectClass = "w-full min-h-11 border border-border px-3 py-2 text-base text-foreground bg-surface";
+const LIST_FILE_MAX = 5 * 1024 * 1024;
 
 function plural(n: number, one: string, many: string) {
   return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -82,49 +94,47 @@ export default function PostcardForm({
   contacts,
   segments,
   links,
-  listings,
   live,
-  hasReturnAddress,
+  returnAddress,
   hasKey,
+  initial,
 }: {
   contacts: FormContact[];
   segments: { id: string; name: string; criteria: SegmentCriteria }[];
   links: { contact_id: string; tag_id: string }[];
-  listings: { id: string; address: string; city: string | null; state: string | null; zip: string | null }[];
   live: boolean;
-  hasReturnAddress: boolean;
+  returnAddress: ReturnAddress;
   hasKey: boolean;
+  initial: FormInitial | null;
 }) {
   const router = useRouter();
-  const [audience, setAudience] = useState<PostcardAudience>("contacts");
-  const [segmentId, setSegmentId] = useState("all");
-  const [listingId, setListingId] = useState("");
-  const [addr, setAddr] = useState<Address>({ street: "", city: "", state: "", zip: "" });
-  const [addrDefaults, setAddrDefaults] = useState<Address>({ street: "", city: "", state: "", zip: "" });
-  const [addrKey, setAddrKey] = useState(0);
-  const [homeCount, setHomeCount] = useState("200");
-  const [size, setSize] = useState<PostcardSize>("4x6");
-  const [frontUrl, setFrontUrl] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
-  const [qrUrl, setQrUrl] = useState("");
-  const [name, setName] = useState("");
+  const [audience, setAudience] = useState<PostcardAudience>(initial?.audience ?? "contacts");
+  const [segmentId, setSegmentId] = useState(
+    initial?.segment_id && (initial.segment_id === "all" || segments.some((s) => s.id === initial.segment_id))
+      ? initial.segment_id
+      : "all"
+  );
+  const [list, setList] = useState<ListState | null>(null);
+  const [listReading, setListReading] = useState(false);
+  const [size, setSize] = useState<OrderableSize>(initial?.size ?? "4.25x6");
+  const [frontUrl, setFrontUrl] = useState<string | null>(initial?.front_image_url ?? null);
+  const [frontKey, setFrontKey] = useState(0);
+  const [message, setMessage] = useState(initial?.message ?? "");
+  const [qrUrl, setQrUrl] = useState(initial?.qr_url ?? "");
+  const [name, setName] = useState(initial?.name ?? "");
+  const [backFits, setBackFits] = useState<boolean | null>(null);
 
-  const [quote, setQuote] = useState<Quote | null>(null);
-  const [requestId, setRequestId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [failedOrderId, setFailedOrderId] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [quoting, startQuote] = useTransition();
-  const [ordering, startOrder] = useTransition();
-  const versionRef = useRef(0);
+  const [sending, startSend] = useTransition();
   const busyRef = useRef(false);
-  const messageRef = useRef<HTMLTextAreaElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  // One id per version of the form, so a double tap or a retry makes one order.
+  const requestIdRef = useRef<string | null>(null);
+  const backUploadRef = useRef<{ key: string; url: string } | null>(null);
 
-  // Any change at all throws the price away, so an order always matches what was priced.
   function touch() {
-    versionRef.current += 1;
-    setQuote(null);
-    setRequestId(null);
+    requestIdRef.current = null;
   }
 
   const tagsByContact = useMemo(() => {
@@ -144,73 +154,96 @@ export default function PostcardForm({
     return buildRecipients(matched);
   }, [contacts, segments, segmentId, tagsByContact]);
 
-  function draft(): PostcardDraft {
-    return {
-      name,
-      audience,
-      segment_id: segmentId,
-      street: addr.street,
-      city: addr.city,
-      state: addr.state,
-      zip: addr.zip,
-      home_count: Number(homeCount),
-      size,
-      front_image_url: frontUrl ?? "",
-      message,
-      qr_url: qrUrl,
-    };
-  }
-
-  function getQuote() {
-    const version = versionRef.current;
-    setError(null);
-    setFailedOrderId(null);
-    setFieldErrors({});
-    startQuote(async () => {
-      let r: QuoteResult;
-      try {
-        r = await quotePostcardsAction(draft());
-      } catch {
-        if (version === versionRef.current) setError("Could not get the price. Check your connection and try again.");
-        return;
-      }
-      if (version !== versionRef.current) return;
-      if (r.ok) {
-        setQuote(r);
-        setRequestId(crypto.randomUUID());
-      } else {
-        setError(r.error);
-        setFieldErrors(r.fieldErrors ?? {});
-      }
-    });
-  }
-
-  const orderLabel = quote
-    ? quote.live
-      ? `Order ${plural(quote.count, "postcard", "postcards")} for ${formatCents(quote.totalCents)}`
-      : "Finish practice order (nothing is mailed)"
-    : "";
-
-  function placeOrder() {
-    if (!quote || !requestId || busyRef.current) return;
-    if (
-      quote.live &&
-      !confirm(`${orderLabel}? This mails real postcards and charges your thanks.io account.`)
-    ) {
+  async function chooseFile(f: File | null) {
+    touch();
+    if (!f) {
+      setList(null);
       return;
     }
+    if (f.size > LIST_FILE_MAX) {
+      setList({ fileName: f.name, recipients: [], skipped: [], error: "This file is too large. Choose a list of up to 500 homes." });
+      return;
+    }
+    setListReading(true);
+    try {
+      const text = await f.text();
+      setList({ fileName: f.name, ...parseAddressCsv(text) });
+    } catch {
+      setList({ fileName: f.name, recipients: [], skipped: [], error: "That file could not be read. Choose the CSV file again." });
+    } finally {
+      setListReading(false);
+    }
+  }
+
+  const { mailable, skipped } = audiencePreview;
+  const count = audience === "contacts" ? mailable.length : list?.recipients.length ?? 0;
+  const tooMany = count > MAX_CARDS;
+  const listBad = audience === "neighborhood" && (!list || !!list.error || listReading);
+  const tokenError = hasFirstNameToken(message)
+    ? "Names cannot be printed on the cards yet, so take out {first name}."
+    : undefined;
+  const blocked = tooMany || listBad || count === 0 || backFits !== true || !frontUrl || !!tokenError || !hasKey;
+  const waitingFor = !hasKey
+    ? null
+    : audience === "neighborhood" && !list
+      ? "Choose the mailing list file first."
+      : count === 0 && audience === "contacts"
+        ? "No one in this group has a full mailing address."
+        : !frontUrl
+          ? "Add a picture for the front first."
+          : backFits === null
+            ? "Drawing the back of the card…"
+            : null;
+
+  async function uploadBack(): Promise<string | null> {
+    const key = JSON.stringify([size, message, qrUrl, returnAddress]);
+    if (backUploadRef.current?.key === key) return backUploadRef.current.url;
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
+    if (!blob) return null;
+    const path = `${crypto.randomUUID()}.png`;
+    const supabase = createClient();
+    const { error: upErr } = await supabase.storage
+      .from("postcards")
+      .upload(path, blob, { contentType: "image/png", upsert: false });
+    if (upErr) return null;
+    const url = supabase.storage.from("postcards").getPublicUrl(path).data.publicUrl;
+    backUploadRef.current = { key, url };
+    return url;
+  }
+
+  function submit() {
+    if (busyRef.current || blocked) return;
     busyRef.current = true;
     setError(null);
-    setFailedOrderId(null);
-    const args = {
-      requestId,
-      draft: draft(),
-      approvedCents: quote.totalCents,
-      approvedCount: quote.count,
-    };
-    startOrder(async () => {
+    setFieldErrors({});
+    if (!requestIdRef.current) requestIdRef.current = crypto.randomUUID();
+    const requestId = requestIdRef.current;
+    startSend(async () => {
       try {
-        const r = await orderPostcardsAction(args);
+        const backUrl = await uploadBack();
+        if (!backUrl) {
+          busyRef.current = false;
+          setError("The back of the card did not upload. Check your connection and try again.");
+          return;
+        }
+        const draft: PostcardDraft = {
+          name,
+          audience,
+          segment_id: segmentId,
+          list_name: list?.fileName ?? "",
+          size,
+          front_image_url: frontUrl ?? "",
+          back_image_url: backUrl,
+          message,
+          qr_url: qrUrl,
+        };
+        const r = await createPostcardOrderAction({
+          requestId,
+          draft,
+          ...(audience === "neighborhood" ? { listRecipients: list?.recipients ?? [] } : {}),
+        });
         if (r.ok) {
           // Stays locked: we are leaving the page.
           router.push(`/marketing/postcards/${r.id}`);
@@ -219,35 +252,13 @@ export default function PostcardForm({
         busyRef.current = false;
         setError(r.error);
         setFieldErrors(r.fieldErrors ?? {});
-        setFailedOrderId(r.orderId ?? null);
-        touch();
       } catch {
-        // Same requestId on a retry, so the server hands back the first order instead of placing another.
+        // Same request id on a retry, so the server hands back the first order instead of making another.
         busyRef.current = false;
-        setError(
-          "We lost the connection before thanks.io answered. Tap the button again: it will not order twice."
-        );
+        setError("We lost the connection. Tap the button again: it will not make the order twice.");
       }
     });
   }
-
-  function insertFirstName() {
-    const el = messageRef.current;
-    const start = el?.selectionStart ?? message.length;
-    const end = el?.selectionEnd ?? start;
-    const next = message.slice(0, start) + FIRST_NAME_TOKEN + message.slice(end);
-    if (next.length > MESSAGE_MAX) return;
-    setMessage(next);
-    touch();
-    const pos = start + FIRST_NAME_TOKEN.length;
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(pos, pos);
-    });
-  }
-
-  const { mailable, skipped } = audiencePreview;
-  const busy = quoting || ordering;
 
   return (
     <div className="space-y-8">
@@ -268,7 +279,7 @@ export default function PostcardForm({
           }}
           options={[
             { value: "contacts", label: "My contacts" },
-            { value: "neighborhood", label: "Homes near an address" },
+            { value: "neighborhood", label: "A mailing list" },
           ]}
         />
 
@@ -295,8 +306,7 @@ export default function PostcardForm({
             <FieldError text={fieldErrors.segment_id} />
             <p className="text-sm text-foreground">
               {plural(mailable.length, "card", "cards")}.
-              {skipped.length > 0 &&
-                ` ${plural(skipped.length, "contact is", "contacts are")} skipped.`}
+              {skipped.length > 0 && ` ${plural(skipped.length, "contact is", "contacts are")} skipped.`}
             </p>
             {skipped.length > 0 && (
               <details className="border border-border bg-surface">
@@ -321,97 +331,75 @@ export default function PostcardForm({
           </div>
         ) : (
           <div className="space-y-4">
-            {listings.length > 0 && (
-              <label className="block space-y-1.5">
-                <span className="eyebrow block">Start from a listing (optional)</span>
-                <select
-                  className={selectClass}
-                  value={listingId}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    setListingId(id);
-                    const l = listings.find((x) => x.id === id);
-                    if (l) {
-                      const next = {
-                        street: l.address || "",
-                        city: l.city || "",
-                        state: l.state || "",
-                        zip: l.zip || "",
-                      };
-                      setAddr(next);
-                      setAddrDefaults(next);
-                      setAddrKey((k) => k + 1);
-                    }
-                    touch();
-                  }}
-                >
-                  <option value="">Type an address instead</option>
-                  {listings.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.address}
-                      {l.city ? `, ${l.city}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <ol className="space-y-1 text-sm text-foreground">
+              <li>
+                1. Order a list of homes on{" "}
+                <a href="https://click2mail.com/lists" target="_blank" rel="noopener noreferrer" className="underline">
+                  Click2Mail&rsquo;s website
+                </a>
+                .
+              </li>
+              <li>2. Download it within 30 days. If it is not a CSV file, open it in Excel or Numbers and save it as CSV.</li>
+              <li>3. Choose the file here.</li>
+            </ol>
+            <p className="text-sm text-muted">
+              Click2Mail rents its lists. You pay for a set number of mailings, so only mail a list as many times as
+              you paid for.
+            </p>
+            <p className="text-sm text-muted">
+              Choose everyone in the area. Picking homes by age, family or renters can break fair housing rules.
+            </p>
+            <label className="block">
+              <span className="eyebrow block mb-1.5">Mailing list file</span>
+              <input
+                type="file"
+                accept=".csv,text/csv,text/plain"
+                className="block w-full min-w-0 text-base text-foreground file:mr-3 file:min-h-11 file:border file:border-border-strong file:bg-surface file:px-4 file:text-sm file:text-foreground"
+                onChange={(e) => chooseFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            {initial?.audience === "neighborhood" && !list && !listReading && (
+              <p className="text-sm text-foreground">
+                Choose the file again: the list is not copied from the earlier order.
+              </p>
             )}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <AddressAutocomplete
-                key={addrKey}
-                defaultStreet={addrDefaults.street}
-                defaultCity={addrDefaults.city}
-                defaultState={addrDefaults.state}
-                defaultZip={addrDefaults.zip}
-                streetLabel="Center address"
-                streetHint="The cards go to the homes nearest this address."
-                onChange={(v) => {
-                  setAddr(v);
-                  setListingId("");
-                  touch();
-                }}
-              />
-            </div>
-            <FieldError text={fieldErrors.street || fieldErrors.city || fieldErrors.state || fieldErrors.zip} />
-
-            <div className="space-y-2">
-              <span className="eyebrow block">Number of homes</span>
-              <div className="grid grid-cols-4 gap-2">
-                {QUICK_COUNTS.map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    aria-pressed={homeCount === String(n)}
-                    onClick={() => {
-                      setHomeCount(String(n));
-                      touch();
-                    }}
-                    className={`min-h-11 border border-border-strong text-sm font-medium ${
-                      homeCount === String(n)
-                        ? "bg-foreground text-background"
-                        : "bg-surface text-foreground hover:bg-sand"
-                    }`}
-                  >
-                    {n}
-                  </button>
-                ))}
+            {listReading && <p className="text-sm text-muted">Reading the file…</p>}
+            {list && !listReading && (
+              <div className="space-y-3">
+                {list.recipients.length > 0 && (
+                  <p className="text-sm text-foreground">
+                    {plural(list.recipients.length, "home", "homes")}.
+                    {list.skipped.length > 0 && ` ${plural(list.skipped.length, "row is", "rows are")} skipped.`}
+                  </p>
+                )}
+                <FieldError text={list.error ?? undefined} />
+                {list.skipped.length > 0 && (
+                  <details className="border border-border bg-surface">
+                    <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm text-foreground">
+                      See which rows are skipped and why
+                    </summary>
+                    <ul className="divide-y divide-border border-t border-border">
+                      {list.skipped.slice(0, 200).map((s) => (
+                        <li key={s.row} className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 py-2">
+                          <span className="min-w-0 text-sm text-foreground [overflow-wrap:anywhere]">
+                            Row {s.row}: {s.name}
+                          </span>
+                          <span className="text-xs text-muted">{s.reason}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </div>
-              <Input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={MAX_HOMES}
-                aria-label="Number of homes"
-                className="min-h-11 text-base"
-                value={homeCount}
-                onChange={(e) => {
-                  setHomeCount(e.target.value);
-                  touch();
-                }}
-              />
-              <p className="text-xs text-soft">Up to {MAX_HOMES.toLocaleString("en-US")} homes.</p>
-              <FieldError text={fieldErrors.home_count} />
-            </div>
+            )}
+            <FieldError text={fieldErrors.list_name} />
           </div>
+        )}
+        {tooMany && (
+          <p role="alert" className="text-sm text-brand">
+            That is {plural(count, "card", "cards")}. Click2Mail takes up to {MAX_CARDS} per order, so choose a
+            smaller group.
+          </p>
         )}
       </section>
 
@@ -421,14 +409,18 @@ export default function PostcardForm({
           label="Card size"
           value={size}
           onChange={(v) => {
+            if (v === size) return;
             setSize(v);
             setFrontUrl(null);
+            setFrontKey((k) => k + 1);
             touch();
           }}
-          options={(Object.keys(SIZES) as PostcardSize[]).map((k) => ({ value: k, label: SIZES[k].label }))}
+          options={ORDERABLE_SIZES.map((k) => ({ value: k, label: SIZES[k].label }))}
         />
-        <FrontImage
+        <FrontArt
+          key={frontKey}
           size={size}
+          initialUrl={frontKey === 0 ? initial?.front_image_url ?? null : null}
           onChange={(url) => {
             setFrontUrl(url);
             touch();
@@ -438,10 +430,9 @@ export default function PostcardForm({
       </section>
 
       <section className="space-y-4">
-        <h2 className="font-display text-2xl text-foreground">Message on the back</h2>
+        <h2 className="font-display text-2xl text-foreground">Back of the card</h2>
         <div className="space-y-1.5">
           <Textarea
-            ref={messageRef}
             rows={6}
             maxLength={MESSAGE_MAX}
             aria-label="Message on the back"
@@ -452,22 +443,10 @@ export default function PostcardForm({
               touch();
             }}
           />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-soft">
-              {message.length} of {MESSAGE_MAX} characters
-            </span>
-            {audience === "contacts" && (
-              <Button type="button" variant="secondary" className="min-h-11" onClick={insertFirstName}>
-                Add first name
-              </Button>
-            )}
-          </div>
-          {audience === "contacts" && (
-            <p className="text-xs text-soft">
-              {FIRST_NAME_TOKEN}{" "}is replaced with each person&rsquo;s first name.
-            </p>
-          )}
-          <FieldError text={fieldErrors.message} />
+          <span className="block text-xs text-soft">
+            {message.length} of {MESSAGE_MAX} characters
+          </span>
+          <FieldError text={tokenError || fieldErrors.message} />
         </div>
         <Field label="Link for a QR code (optional)" hint="A web address starting with https://">
           <Input
@@ -482,6 +461,23 @@ export default function PostcardForm({
           />
         </Field>
         <FieldError text={fieldErrors.qr_url} />
+        <BackArt
+          canvasRef={canvasRef}
+          size={size}
+          message={message}
+          qrUrl={/^https:\/\/\S+$/.test(qrUrl.trim()) ? qrUrl.trim() : ""}
+          returnAddress={returnAddress}
+          onState={setBackFits}
+        />
+        {!returnAddress && (
+          <p className="text-sm text-muted">
+            No return address is saved, so none is printed.{" "}
+            <Link href="/marketing/postcards" className="text-foreground underline">
+              Add one
+            </Link>
+          </p>
+        )}
+        <FieldError text={fieldErrors.back_image_url} />
       </section>
 
       <section className="space-y-4">
@@ -500,110 +496,23 @@ export default function PostcardForm({
         <FieldError text={fieldErrors.name} />
       </section>
 
-      {!quote && (
-        <div className="space-y-3">
-          {error && (
-            <p role="alert" className="text-sm text-brand">
-              {error}
-              {failedOrderId && (
-                <>
-                  {" "}
-                  <Link href={`/marketing/postcards/${failedOrderId}`} className="underline">
-                    See the order
-                  </Link>
-                </>
-              )}
-            </p>
-          )}
-          <Button type="button" className="min-h-11 w-full sm:w-auto" disabled={busy || !hasKey} onClick={getQuote}>
-            {quoting ? "Getting the price…" : "See price and preview"}
-          </Button>
-        </div>
-      )}
-
-      {quote && (
-        <section className="space-y-4 border-t border-border-strong pt-6">
-          <h2 className="font-display text-2xl text-foreground">Price and preview</h2>
-          <dl className="divide-y divide-border border border-border bg-surface text-sm">
-            <div className="flex justify-between gap-3 p-3">
-              <dt className="text-muted">Cards</dt>
-              <dd className="text-foreground">{quote.count.toLocaleString("en-US")}</dd>
-            </div>
-            <div className="flex justify-between gap-3 p-3">
-              <dt className="text-muted">Cost per card</dt>
-              <dd className="text-foreground">{formatCents(quote.cardCents / quote.count)}</dd>
-            </div>
-            {quote.lookupCents > 0 && (
-              <div className="space-y-1 p-3">
-                <div className="flex justify-between gap-3">
-                  <dt className="text-muted">Address lookup</dt>
-                  <dd className="text-foreground">{formatCents(quote.lookupCents)}</dd>
-                </div>
-                <p className="text-xs text-soft">
-                  5¢ per home to look up addresses. This part may not be refunded if you cancel.
-                </p>
-              </div>
-            )}
-            <div className="flex justify-between gap-3 p-3">
-              <dt className="font-medium text-foreground">Total</dt>
-              <dd className="font-medium text-foreground">{formatCents(quote.totalCents)}</dd>
-            </div>
-          </dl>
-
-          {!quote.coveredByBalance && (
-            <p className="text-sm text-foreground">
-              Your thanks.io balance is {formatCents(quote.balanceCents)}. thanks.io charges the card on file for
-              the rest and may add its automatic top-up.
-            </p>
-          )}
-          {quote.live && quote.testMode && (
-            <p className="text-sm text-brand">
-              Your thanks.io account is in Test Mode, so this order will be refused. Turn Test Mode off in
-              thanks.io first.
-            </p>
-          )}
-          {quote.notes.length > 0 && (
-            <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
-              {quote.notes.map((n) => (
-                <li key={n}>{n}</li>
-              ))}
-            </ul>
-          )}
-
-          {quote.previews.length > 0 ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {quote.previews.map((src, i) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  key={src}
-                  src={src}
-                  alt={i === 0 ? "Preview of the front" : "Preview of the back"}
-                  className="w-full border border-border bg-surface"
-                />
-              ))}
-            </div>
-          ) : null}
-          {quote.previewNote && <p className="text-sm text-muted">{quote.previewNote}</p>}
-          {!hasReturnAddress && audience === "contacts" && quote.previews.length > 0 && (
-            <p className="text-xs text-soft">The preview uses the first person on the list.</p>
-          )}
-
-          {error && (
-            <p role="alert" className="text-sm text-brand">
-              {error}
-            </p>
-          )}
-          <Button
-            type="button"
-            className="min-h-11 w-full whitespace-normal sm:w-auto"
-            disabled={busy}
-            onClick={placeOrder}
-          >
-            {ordering ? (quote.live ? "Ordering…" : "Saving…") : orderLabel}
-          </Button>
-          <p className="text-xs text-soft">Change anything above and you will get a new price first.</p>
-        </section>
-      )}
+      <div className="space-y-3 border-t border-border-strong pt-6">
+        {error && (
+          <p role="alert" className="text-sm text-brand">
+            {error}
+          </p>
+        )}
+        <Button
+          type="button"
+          className="min-h-11 w-full whitespace-normal sm:w-auto"
+          disabled={sending || blocked}
+          onClick={submit}
+        >
+          {sending ? "Getting the price and proof…" : "See price and proof"}
+        </Button>
+        {waitingFor && !sending && <p className="text-sm text-muted">{waitingFor}</p>}
+        <p className="text-xs text-soft">Nothing is ordered yet. You see the exact price and a proof first.</p>
+      </div>
     </div>
   );
 }
