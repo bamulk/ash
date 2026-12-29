@@ -102,6 +102,22 @@ function hasReturnAddress(s: PostcardSettings): boolean {
   return [s.return_name, s.return_street, s.return_city, s.return_state, s.return_zip].every((v) => (v || "").trim());
 }
 
+const NO_TIMER = "Approved orders cannot be sent yet. Add CRON_SECRET in Vercel and redeploy first.";
+
+// The cron sends approved orders; without these it is refused or cannot read the orders.
+function senderReady(): boolean {
+  return !!process.env.CRON_SECRET?.trim() && !!process.env.SUPABASE_SERVICE_ROLE_KEY;
+}
+
+/** Names the missing setting, never its value. */
+function missingSenderName(): string {
+  return process.env.CRON_SECRET?.trim() ? "SUPABASE_SERVICE_ROLE_KEY" : "CRON_SECRET";
+}
+
+function noTimerError(): string {
+  return NO_TIMER.replace("CRON_SECRET", missingSenderName());
+}
+
 function stageNote(): string {
   return click2mailEnv() === "stage" ? " This is Click2Mail's test system, so nothing is mailed." : "";
 }
@@ -165,7 +181,10 @@ export async function checkConnectionAction(): Promise<ActionResult> {
     ok: true,
     message:
       (bal == null ? "Connected. We could not read your Click2Mail balance." : `Connected. Your Click2Mail balance is ${formatCents(bal)}.`) +
-      stageNote(),
+      stageNote() +
+      (senderReady()
+        ? ""
+        : ` But approved orders cannot be sent yet: add ${missingSenderName()} in Vercel and redeploy.`),
   };
 }
 
@@ -174,6 +193,7 @@ export async function setPostcardsLiveAction(live: boolean): Promise<ActionResul
 
   if (live === true) {
     if (!isClick2MailConfigured()) return { ok: false, error: NO_KEY };
+    if (!senderReady()) return { ok: false, error: noTimerError() };
     const current = await readSettings(supabase);
     if (!current.ok) return { ok: false, error: "Could not read the postcard settings. Try again." };
     if (!hasReturnAddress(current.settings)) return { ok: false, error: "Save a complete return address first." };
@@ -575,6 +595,7 @@ export async function placePostcardOrderAction(input: {
     return { ok: true, message: "Practice order finished. Nothing was mailed or charged." };
   }
 
+  if (!senderReady()) return { ok: false, error: noTimerError() };
   if (order.provider_order_id == null) return { ok: false, error: "This order is not set up with Click2Mail. Use Change something to start again." };
 
   const credit = await getCredit();
