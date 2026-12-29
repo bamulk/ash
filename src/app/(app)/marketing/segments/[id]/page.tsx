@@ -19,15 +19,14 @@ export default async function SegmentDetailPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const { data: segment } = await supabase.from("segments").select("*").eq("id", id).single();
-  if (!segment) notFound();
-  const seg = segment as Segment;
-
-  const [{ data: contacts }, { data: tags }, { data: links }] = await Promise.all([
+  const [{ data: segment }, { data: contacts }, { data: tags }, { data: links }] = await Promise.all([
+    supabase.from("segments").select("*").eq("id", id).single(),
     supabase.from("contacts").select("*").order("display_name"),
     supabase.from("tags").select("id, name, color").order("name"),
     supabase.from("contact_tags").select("contact_id, tag_id"),
   ]);
+  if (!segment) notFound();
+  const seg = segment as Segment;
   const tagsByContact = new Map<string, Set<string>>();
   for (const l of links ?? []) {
     const s = tagsByContact.get(l.contact_id) ?? new Set<string>();

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Hanken_Grotesk, Jost } from "next/font/google";
-import Script from "next/script";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import "./globals.css";
 
@@ -52,19 +51,11 @@ export const viewport = {
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const mapsKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
   return (
     <html lang="en" className={`${bodyFont.variable} ${displayFont.variable} h-full antialiased`}>
       <body className="min-h-full bg-background text-foreground font-sans">
         {children}
         <ServiceWorkerRegister />
-        {mapsKey && (
-          <Script
-            id="google-maps-places"
-            strategy="afterInteractive"
-            src={`https://maps.googleapis.com/maps/api/js?key=${mapsKey}&libraries=places&v=weekly`}
-          />
-        )}
       </body>
     </html>
   );

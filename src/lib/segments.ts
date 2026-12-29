@@ -1,14 +1,19 @@
 import type { Contact, SegmentCriteria } from "@/lib/types";
 
+export type MatchableContact = Pick<
+  Contact,
+  "id" | "display_name" | "role" | "city" | "state" | "zip" | "emails" | "phones"
+>;
+
 /**
  * Resolve a segment's saved criteria to a list of contacts.
  * `tagsByContact` maps contact id -> set of tag ids (for tag filtering).
  */
-export function matchContacts(
-  contacts: Contact[],
+export function matchContacts<T extends MatchableContact>(
+  contacts: T[],
   criteria: SegmentCriteria,
   tagsByContact?: Map<string, Set<string>>
-): Contact[] {
+): T[] {
   const c = criteria || {};
   const city = (c.city || "").trim().toLowerCase();
   const state = (c.state || "").trim().toLowerCase();

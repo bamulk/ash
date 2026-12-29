@@ -11,12 +11,13 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getSessionProfile } from "@/lib/session";
 import { PageHeader, Card, LinkButton, Field, Input, Textarea, Badge } from "@/components/ui";
 import SubmitButton from "@/components/SubmitButton";
 import DeleteButton from "@/components/DeleteButton";
 import ConfirmForm from "@/components/ConfirmForm";
 import TestEmailForm from "@/components/TestEmailForm";
-import { matchContacts, describeCriteria } from "@/lib/segments";
+import { matchContacts, describeCriteria, type MatchableContact } from "@/lib/segments";
 import { formatDate } from "@/lib/format";
 import { isResendConfigured, defaultFrom } from "@/lib/resend";
 import type { Contact, Segment, Campaign, SegmentCriteria } from "@/lib/types";
@@ -45,34 +46,41 @@ export default async function CampaignDetailPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const { data: campaign } = await supabase.from("campaigns").select("*").eq("id", id).single();
-  if (!campaign) notFound();
-  const camp = campaign as Campaign;
-
-  const segment = camp.segment_id
-    ? ((await supabase.from("segments").select("*").eq("id", camp.segment_id).single()).data as Segment | null)
-    : null;
-
-  let matched: Contact[] = [];
-  if (segment) {
-    const [{ data: contacts }, { data: links }] = await Promise.all([
-      supabase.from("contacts").select("*").order("display_name"),
+  const [{ data: campaign }, { data: contacts }, { data: links }, { data: outcomeRows }, session] =
+    await Promise.all([
+      supabase.from("campaigns").select("*, segments(*)").eq("id", id).single(),
+      supabase
+        .from("contacts")
+        .select("id, display_name, role, city, state, zip, emails, phones, unsubscribed_at")
+        .order("display_name"),
       supabase.from("contact_tags").select("contact_id, tag_id"),
+      // Per-contact send outcomes for this campaign
+      supabase
+        .from("campaign_contacts")
+        .select("contact_id, email_status, email_sent_at, email_error")
+        .eq("campaign_id", id),
+      getSessionProfile(),
     ]);
+  if (!campaign) notFound();
+  // Split the embedded segment off so `camp` stays a plain Campaign.
+  const { segments: embeddedSegment, ...campRest } = campaign as Campaign & {
+    segments: Segment | null;
+  };
+  const camp = campRest as Campaign;
+  const segment = camp.segment_id ? embeddedSegment ?? null : null;
+
+  type CampaignContactRow = MatchableContact & Pick<Contact, "unsubscribed_at">;
+  let matched: CampaignContactRow[] = [];
+  if (segment) {
     const tagsByContact = new Map<string, Set<string>>();
     for (const l of links ?? []) {
       const s = tagsByContact.get(l.contact_id) ?? new Set<string>();
       s.add(l.tag_id);
       tagsByContact.set(l.contact_id, s);
     }
-    matched = matchContacts((contacts ?? []) as Contact[], segment.criteria as SegmentCriteria, tagsByContact);
+    matched = matchContacts((contacts ?? []) as CampaignContactRow[], segment.criteria as SegmentCriteria, tagsByContact);
   }
 
-  // Per-contact send outcomes for this campaign
-  const { data: outcomeRows } = await supabase
-    .from("campaign_contacts")
-    .select("contact_id, email_status, email_sent_at, email_error")
-    .eq("campaign_id", id);
   const outcomeByContact = new Map(
     (outcomeRows ?? []).map((r) => [
       r.contact_id,
@@ -101,10 +109,7 @@ export default async function CampaignDetailPage({
 
   // Prefill the test-send input with the signed-in user's email —
   // Ashley will almost always want to test to herself first.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const myEmail = user?.email ?? "";
+  const myEmail = session.user?.email ?? "";
 
   const STATUSES: Campaign["status"][] = ["planned", "in_progress", "done"];
 

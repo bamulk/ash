@@ -9,6 +9,7 @@ import {
   Percent,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getSessionProfile } from "@/lib/session";
 import { Card, LinkButton } from "@/components/ui";
 import { formatCurrency, formatCurrencyShort, formatDate } from "@/lib/format";
 import type { Contact, Transaction } from "@/lib/types";
@@ -112,23 +113,21 @@ export default async function Dashboard() {
   const year = now.getFullYear();
   const today = now.toISOString().slice(0, 10);
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: profile } = user?.id
-    ? await supabase.from("profiles").select("full_name").eq("id", user.id).single()
-    : { data: null };
-  const firstName = (profile?.full_name || "").split(" ")[0] || "there";
-
   const [
+    session,
     { data: contacts },
     { data: txns },
     { data: listingRows },
     { data: buyerRows },
     rates,
   ] = await Promise.all([
+    getSessionProfile(),
     supabase.from("contacts").select("id, display_name, role"),
-    supabase.from("transactions").select("*"),
+    supabase
+      .from("transactions")
+      .select("closed_date, sold_price, gci")
+      .gte("closed_date", `${year}-01-01`)
+      .lte("closed_date", `${year}-12-31`),
     supabase
       .from("listings")
       .select("id, address, status, next_action, next_action_date, current_price, list_price")
@@ -146,6 +145,8 @@ export default async function Dashboard() {
     getPmmsRates(),
   ]);
 
+  const firstName = (session.fullName || "").split(" ")[0] || "there";
+
   const allContacts = (contacts ?? []) as Pick<Contact, "id" | "display_name" | "role">[];
   const buyerContactIds = new Set((buyerRows ?? []).map((b) => b.contact_id));
   const buyerContactNames = new Map(
@@ -157,7 +158,7 @@ export default async function Dashboard() {
   const buyers = allContacts.filter((c) => c.role === "buyer" || c.role === "both").length;
   const sellers = allContacts.filter((c) => c.role === "seller" || c.role === "both").length;
 
-  const allTxns = (txns ?? []) as Transaction[];
+  const allTxns = (txns ?? []) as Pick<Transaction, "closed_date" | "sold_price" | "gci">[];
   const ytd = allTxns.filter((t) => t.closed_date?.startsWith(String(year)));
   const ytdVolume = ytd.reduce((a, t) => a + (t.sold_price || 0), 0);
   const ytdGci = ytd.reduce((a, t) => a + (t.gci || 0), 0);

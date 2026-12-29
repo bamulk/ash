@@ -22,8 +22,13 @@ export default async function MarketingPage() {
   const [{ data: segments }, { data: campaigns }, { data: contacts }, { data: tags }, { data: links }, { data: txns }] =
     await Promise.all([
       supabase.from("segments").select("*").order("created_at", { ascending: false }),
-      supabase.from("campaigns").select("*").order("created_at", { ascending: false }),
-      supabase.from("contacts").select("*"),
+      supabase
+        .from("campaigns")
+        .select("id, name, kind, segment_id, scheduled_date, status")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("contacts")
+        .select("id, display_name, role, city, state, zip, emails, phones, birthday"),
       supabase.from("tags").select("id, name, color").order("name"),
       supabase.from("contact_tags").select("contact_id, tag_id"),
       supabase.from("transactions").select("id, contact_id, client_name, closed_date"),
@@ -35,7 +40,10 @@ export default async function MarketingPage() {
     s.add(l.tag_id);
     tagsByContact.set(l.contact_id, s);
   }
-  const allContacts = (contacts ?? []) as Contact[];
+  const allContacts = (contacts ?? []) as Pick<
+    Contact,
+    "id" | "display_name" | "role" | "city" | "state" | "zip" | "emails" | "phones" | "birthday"
+  >[];
   const tagsById = new Map((tags ?? []).map((t) => [t.id, t.name]));
 
   const segCount = (c: SegmentCriteria) => matchContacts(allContacts, c, tagsByContact).length;

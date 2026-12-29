@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { claimsOptions } from "@/lib/supabase/signing-keys";
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -25,9 +26,11 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Checked locally against the project's public key: no network call
+  // unless the session needs refreshing.
+  const { data: claimsData, error: claimsError } =
+    await supabase.auth.getClaims(undefined, claimsOptions());
+  const user = !claimsError && claimsData?.claims?.sub ? claimsData.claims : null;
 
   const { pathname } = request.nextUrl;
   const isAuthRoute = pathname.startsWith("/login");
@@ -49,15 +52,24 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/api/leads/") ||
     pathname.startsWith("/api/cron/");
 
+  // A redirect is a brand-new response. If getClaims() refreshed the
+  // session, the new cookies sit on `response` and must go out with the
+  // redirect too, or the browser follows it with the old refresh token.
+  const redirectTo = (url: URL) => {
+    const redirect = NextResponse.redirect(url);
+    response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+    return redirect;
+  };
+
   if (!user && !isAuthRoute && !isPwaAsset && !isPublicRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    return NextResponse.redirect(url);
+    return redirectTo(url);
   }
   if (user && isAuthRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/";
-    return NextResponse.redirect(url);
+    return redirectTo(url);
   }
 
   return response;

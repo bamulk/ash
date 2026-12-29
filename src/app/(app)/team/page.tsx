@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { UserCog, Plus, AlertTriangle } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getSessionProfile } from "@/lib/session";
 import { PageHeader, Card, Badge, Field, Input, Select } from "@/components/ui";
 import SubmitButton from "@/components/SubmitButton";
 import DeleteButton from "@/components/DeleteButton";
@@ -10,14 +11,11 @@ import { createMemberAction, updateMemberRoleAction, deleteMemberAction } from "
 export const dynamic = "force-dynamic";
 
 export default async function TeamPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { user, isAdmin } = await getSessionProfile();
   if (!user) redirect("/login");
+  if (!isAdmin) redirect("/");
 
-  const { data: me } = await supabase.from("profiles").select("role").eq("id", user.id).single();
-  if (me?.role !== "admin") redirect("/");
+  const supabase = await createClient();
 
   const { data: members } = await supabase
     .from("profiles")

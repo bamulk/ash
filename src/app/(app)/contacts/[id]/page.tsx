@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Mail, Phone, MapPin, Plus, X, Home, AlertTriangle, Merge } from "lucide-react";
+import { Mail, Phone, MapPin, Plus, X, Home, AlertTriangle, Merge, MessageSquare, Navigation } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Badge, Input, Button, LinkButton } from "@/components/ui";
 import SubmitButton from "@/components/SubmitButton";
@@ -9,6 +9,7 @@ import ContactForm from "@/components/ContactForm";
 import { formatRole, formatCurrency, formatDate, todayISO } from "@/lib/format";
 import type { Contact, Tag, Transaction, Reminder, HomeValuation } from "@/lib/types";
 import { isRentCastConfigured } from "@/lib/rentcast";
+import { telHref, smsHref } from "@/lib/phone";
 import {
   updateContactAction,
   deleteContactAction,
@@ -22,6 +23,13 @@ import { createReminderAction, toggleReminderAction } from "../../reminders/acti
 
 export const dynamic = "force-dynamic";
 
+const quickActionCols: Record<number, string> = {
+  1: "grid-cols-1",
+  2: "grid-cols-2",
+  3: "grid-cols-3",
+  4: "grid-cols-4",
+};
+
 export default async function ContactDetailPage({
   params,
 }: {
@@ -29,15 +37,9 @@ export default async function ContactDetailPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const { data: contact } = await supabase
-    .from("contacts")
-    .select("*")
-    .eq("id", id)
-    .single();
-  if (!contact) notFound();
-  const c = contact as Contact;
 
   const [
+    { data: contact },
     { data: linkRows },
     { data: txns },
     { data: reminders },
@@ -46,6 +48,7 @@ export default async function ContactDetailPage({
     { data: leadRows },
     { data: scheduledRows },
   ] = await Promise.all([
+    supabase.from("contacts").select("*").eq("id", id).single(),
     supabase.from("contact_tags").select("tag_id, tags(id, name, color)").eq("contact_id", id),
     supabase.from("transactions").select("*").eq("contact_id", id).order("closed_date", { ascending: false }),
     supabase.from("reminders").select("*").eq("contact_id", id).order("due_date"),
@@ -69,6 +72,8 @@ export default async function ContactDetailPage({
       .eq("contact_id", id)
       .order("send_at", { ascending: true }),
   ]);
+  if (!contact) notFound();
+  const c = contact as Contact;
 
   const tags = (linkRows ?? [])
     .map((r) => (r as unknown as { tags: Tag }).tags)
@@ -111,10 +116,25 @@ export default async function ContactDetailPage({
   const updateAction = updateContactAction.bind(null, id);
   const deleteAction = deleteContactAction.bind(null, id);
 
+  const fullAddress = [c.street, c.city, c.state, c.zip].filter(Boolean).join(", ");
+  const firstTel = telHref(c.phones?.[0]);
+  const firstSms = smsHref(c.phones?.[0]);
+  const quickActions = [
+    firstTel && { href: firstTel, label: "Call", icon: Phone },
+    firstSms && { href: firstSms, label: "Text", icon: MessageSquare },
+    c.emails?.[0] && { href: `mailto:${c.emails[0]}`, label: "Email", icon: Mail },
+    (c.street || c.city) && {
+      href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddress)}`,
+      label: "Directions",
+      icon: Navigation,
+      external: true,
+    },
+  ].filter(Boolean) as { href: string; label: string; icon: typeof Phone; external?: boolean }[];
+
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/contacts" className="text-sm text-slate-600 dark:text-slate-400 hover:underline">
+        <Link href="/contacts" className="text-sm text-muted hover:underline">
           ← All contacts
         </Link>
       </div>
@@ -122,32 +142,52 @@ export default async function ContactDetailPage({
       <PageHeader
         title={c.display_name}
         subtitle={[c.city, c.state].filter(Boolean).join(", ") || undefined}
-        actions={
-          <>
-            <LinkButton href={`/contacts/${id}/merge`} variant="secondary" size="sm">
-              <Merge size={14} /> Merge
-            </LinkButton>
-            <DeleteButton action={deleteAction} label="Delete contact" confirmText={`Delete ${c.display_name}? This cannot be undone.`} className="w-full" />
-          </>
-        }
       />
 
+      {quickActions.length > 0 ? (
+        <div className={`grid ${quickActionCols[quickActions.length]} gap-2 max-w-xl`}>
+          {quickActions.map((a) => {
+            const Icon = a.icon;
+            return (
+              <a
+                key={a.label}
+                href={a.href}
+                {...(a.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                className="min-h-12 flex flex-col items-center justify-center gap-1 px-2 py-2 border border-border-strong bg-surface text-foreground text-sm font-medium hover:bg-sand active:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                <Icon size={18} aria-hidden="true" />
+                {a.label}
+              </a>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-sm text-muted">No phone, email or address yet. Add one under Edit details.</p>
+      )}
+
       {/* Quick facts */}
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-600 dark:text-slate-400">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-muted">
         {c.role && <Badge tone={c.role}>{formatRole(c.role)}</Badge>}
         {c.emails?.map((e) => (
-          <a key={e} href={`mailto:${e}`} className="inline-flex items-center gap-1 hover:underline">
-            <Mail size={14} /> {e}
+          <a key={e} href={`mailto:${e}`} className="min-h-11 sm:min-h-0 min-w-0 inline-flex items-center gap-1 hover:underline [overflow-wrap:anywhere]">
+            <Mail size={14} className="shrink-0" /> {e}
           </a>
         ))}
-        {c.phones?.map((p) => (
-          <a key={p} href={`tel:${p}`} className="inline-flex items-center gap-1 hover:underline">
-            <Phone size={14} /> {p}
-          </a>
-        ))}
+        {c.phones?.map((p) => {
+          const tel = telHref(p);
+          return tel ? (
+            <a key={p} href={tel} className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 hover:underline">
+              <Phone size={14} className="shrink-0" /> {p}
+            </a>
+          ) : (
+            <span key={p} className="inline-flex items-center gap-1">
+              <Phone size={14} className="shrink-0" /> {p}
+            </span>
+          );
+        })}
         {(c.street || c.city) && (
-          <span className="inline-flex items-center gap-1">
-            <MapPin size={14} /> {[c.street, c.city, c.state, c.zip].filter(Boolean).join(", ")}
+          <span className="min-w-0 inline-flex items-center gap-1 [overflow-wrap:anywhere]">
+            <MapPin size={14} className="shrink-0" /> {fullAddress}
           </span>
         )}
       </div>
@@ -156,14 +196,14 @@ export default async function ContactDetailPage({
       <Card className="p-4">
         <h2 className="text-sm font-medium mb-3">Tags</h2>
         <div className="flex flex-wrap items-center gap-2">
-          {tags.length === 0 && <span className="text-sm text-slate-400">No tags yet.</span>}
+          {tags.length === 0 && <span className="text-sm text-soft">No tags yet.</span>}
           {tags.map((t) => {
             const remove = removeTagAction.bind(null, id, t.id);
             return (
               <span key={t.id} className="inline-flex items-center gap-1">
                 <Badge tone="planned">{t.name}</Badge>
                 <form action={remove}>
-                  <button className="text-slate-400 hover:text-rose-600" aria-label={`Remove ${t.name}`}>
+                  <button className="text-soft hover:text-brand" aria-label={`Remove ${t.name}`}>
                     <X size={13} />
                   </button>
                 </form>
@@ -183,20 +223,20 @@ export default async function ContactDetailPage({
       <Card className="p-4">
         <h2 className="text-sm font-medium mb-3">Deals ({transactions.length})</h2>
         {transactions.length === 0 ? (
-          <p className="text-sm text-slate-400">No deals linked to this contact.</p>
+          <p className="text-sm text-soft">No deals linked to this contact.</p>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-border">
             {transactions.map((t) => (
               <Link
                 key={t.id}
                 href={`/transactions/${t.id}`}
-                className="flex items-center justify-between py-2 text-sm hover:underline"
+                className="flex items-center justify-between gap-3 py-2 text-sm hover:underline"
               >
-                <span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">
                   {t.address || t.client_name}{" "}
-                  <span className="text-slate-400">· {formatDate(t.closed_date)}</span>
+                  <span className="text-soft">· {formatDate(t.closed_date)}</span>
                 </span>
-                <span className="font-medium">{formatCurrency(t.sold_price)}</span>
+                <span className="font-medium shrink-0 tabular-nums">{formatCurrency(t.sold_price)}</span>
               </Link>
             ))}
           </div>
@@ -216,12 +256,12 @@ export default async function ContactDetailPage({
               </SubmitButton>
             </form>
           ) : (
-            <span className="text-xs text-slate-400">Add a street address to check value</span>
+            <span className="text-xs text-soft">Add a street address to check value</span>
           )}
         </div>
 
         {!rentcastOn && (
-          <div className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 rounded-lg p-3 mb-3">
+          <div className="flex items-start gap-2 text-xs bg-surface border border-brand text-brand p-3 mb-3">
             <AlertTriangle size={13} className="mt-0.5 shrink-0" />
             <span>
               Set <code className="font-mono">RENTCAST_API_KEY</code> in <code className="font-mono">.env.local</code> (and Vercel) to enable RentCast valuations. Free tier covers 50 checks/mo.
@@ -233,7 +273,7 @@ export default async function ContactDetailPage({
           <div className="space-y-2">
             <div className="flex items-baseline gap-3 flex-wrap">
               <span className="text-2xl font-semibold">{formatCurrency(latestVal.estimate)}</span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
+              <span className="text-xs text-muted">
                 {latestVal.range_low != null && latestVal.range_high != null
                   ? `range ${formatCurrency(latestVal.range_low)} – ${formatCurrency(latestVal.range_high)}`
                   : ""}{" "}
@@ -241,7 +281,7 @@ export default async function ContactDetailPage({
               </span>
             </div>
             {valuations.length > 1 && (
-              <details className="text-xs text-slate-500 dark:text-slate-400">
+              <details className="text-xs text-muted">
                 <summary className="cursor-pointer">History ({valuations.length - 1} earlier)</summary>
                 <div className="mt-2 space-y-1">
                   {valuations.slice(1).map((v) => (
@@ -254,18 +294,18 @@ export default async function ContactDetailPage({
               </details>
             )}
             {latestVal.raw?.comparables && latestVal.raw.comparables.length > 0 && (
-              <details className="text-xs text-slate-600 dark:text-slate-300 pt-1">
+              <details className="text-xs text-muted pt-1">
                 <summary className="cursor-pointer font-medium">
                   Comparable sales ({latestVal.raw.comparables.length})
                 </summary>
-                <div className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="mt-2 divide-y divide-border">
                   {latestVal.raw.comparables.map((cp, i) => (
                     <div key={cp.id || i} className="py-2 flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
-                        <div className="text-slate-900 dark:text-slate-100 truncate">
+                        <div className="text-foreground truncate">
                           {cp.formattedAddress || cp.addressLine1 || "—"}
                         </div>
-                        <div className="text-slate-500 dark:text-slate-400 mt-0.5">
+                        <div className="text-muted mt-0.5">
                           {[
                             cp.bedrooms != null ? `${cp.bedrooms} bd` : null,
                             cp.bathrooms != null ? `${cp.bathrooms} ba` : null,
@@ -275,7 +315,7 @@ export default async function ContactDetailPage({
                             .filter(Boolean)
                             .join(" · ")}
                         </div>
-                        <div className="text-slate-500 dark:text-slate-400">
+                        <div className="text-muted">
                           {[
                             cp.distance != null ? `${cp.distance.toFixed(2)} mi` : null,
                             cp.daysOld != null ? `sold ${cp.daysOld}d ago` : null,
@@ -286,11 +326,11 @@ export default async function ContactDetailPage({
                         </div>
                       </div>
                       <div className="text-right whitespace-nowrap">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                        <div className="font-semibold text-foreground">
                           {formatCurrency(cp.price)}
                         </div>
                         {cp.removedDate && (
-                          <div className="text-slate-400">{formatDate(cp.removedDate)}</div>
+                          <div className="text-soft">{formatDate(cp.removedDate)}</div>
                         )}
                       </div>
                     </div>
@@ -301,7 +341,7 @@ export default async function ContactDetailPage({
           </div>
         ) : (
           rentcastOn && (
-            <p className="text-sm text-slate-400">
+            <p className="text-sm text-soft">
               No value snapshot yet. Click {c.street ? "“Check value”" : "Check value"} to fetch an estimate from RentCast.
             </p>
           )
@@ -312,19 +352,19 @@ export default async function ContactDetailPage({
       <Card className="p-4">
         <h2 className="text-sm font-medium mb-3">Reminders</h2>
         <div className="space-y-2">
-          {rems.length === 0 && <p className="text-sm text-slate-400">No reminders.</p>}
+          {rems.length === 0 && <p className="text-sm text-soft">No reminders.</p>}
           {rems.map((r) => {
             const toggle = toggleReminderAction.bind(null, r.id);
             return (
               <div key={r.id} className="flex items-center gap-2 text-sm">
                 <form action={toggle}>
                   <button
-                    className={`w-4 h-4 rounded border ${r.is_done ? "bg-brand border-brand" : "border-slate-300 dark:border-slate-600"}`}
+                    className={`w-4 h-4 border ${r.is_done ? "bg-brand border-brand" : "border-border-strong"}`}
                     aria-label="Toggle done"
                   />
                 </form>
-                <span className={r.is_done ? "line-through text-slate-400" : ""}>
-                  {r.title} <span className="text-slate-400">· {formatDate(r.due_date)}</span>
+                <span className={r.is_done ? "line-through text-soft" : ""}>
+                  {r.title} <span className="text-soft">· {formatDate(r.due_date)}</span>
                 </span>
               </div>
             );
@@ -345,13 +385,13 @@ export default async function ContactDetailPage({
       {campaigns.length > 0 && (
         <Card className="p-4">
           <h2 className="text-sm font-medium mb-3">Marketing touches</h2>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-border">
             {campaigns.map((cc, i) => (
               <div key={i} className="flex items-center justify-between gap-3 py-2 text-sm">
                 <Link href={`/marketing/campaigns/${cc.campaigns?.id}`} className="min-w-0 [overflow-wrap:anywhere] hover:underline">
                   {cc.campaigns?.name ?? "Campaign"}
                 </Link>
-                <span className="text-slate-400 shrink-0 whitespace-nowrap">
+                <span className="text-soft shrink-0 whitespace-nowrap">
                   {cc.status}
                   {cc.touched_at ? ` · ${formatDate(cc.touched_at)}` : ""}
                 </span>
@@ -419,7 +459,7 @@ export default async function ContactDetailPage({
           </p>
         )}
         {scheduled.length === 0 ? (
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-soft">
             No automated touches scheduled or sent yet.
           </p>
         ) : (
@@ -462,8 +502,18 @@ export default async function ContactDetailPage({
 
       {/* Edit */}
       <div>
-        <h2 className="text-sm font-medium mb-3 text-slate-700 dark:text-slate-300">Edit details</h2>
+        <h2 className="text-sm font-medium mb-3 text-foreground">Edit details</h2>
         <ContactForm action={updateAction} contact={c} submitLabel="Save changes" />
+      </div>
+
+      <div className="border-t border-border pt-6 space-y-3">
+        <h2 className="font-display text-lg">Manage contact</h2>
+        <div className="flex flex-wrap gap-2">
+          <LinkButton href={`/contacts/${id}/merge`} variant="secondary" size="sm" className="min-h-11">
+            <Merge size={14} /> Merge
+          </LinkButton>
+          <DeleteButton action={deleteAction} label="Delete contact" confirmText={`Delete ${c.display_name}? This cannot be undone.`} className="min-h-11" />
+        </div>
       </div>
     </div>
   );

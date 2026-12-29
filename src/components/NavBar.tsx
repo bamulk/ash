@@ -12,6 +12,7 @@ import {
   UserCog,
 } from "lucide-react";
 import SignOutButton from "./SignOutButton";
+import LinkPending from "./LinkPending";
 
 type Item = {
   href: string;
@@ -79,7 +80,8 @@ export default function NavBar({
                 <Link
                   key={n.href}
                   href={n.href}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 ${
+                  prefetch
+                  className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 ${
                     active
                       ? "text-[#fbfbf9] border-b border-[#fbfbf9]"
                       : "text-[#b9b8b0] hover:text-[#fbfbf9]"
@@ -87,6 +89,7 @@ export default function NavBar({
                 >
                   <Icon size={14} />
                   {n.label}
+                  <LinkPending />
                 </Link>
               );
             })}
@@ -120,9 +123,10 @@ export default function NavBar({
               <li key={n.href} className="flex-1 min-w-0">
                 <Link
                   href={n.href}
+                  prefetch
                   aria-label={n.label}
                   aria-current={active ? "page" : undefined}
-                  className={`flex flex-col items-center justify-center gap-0.5 px-0.5 py-2 transition-colors duration-150 ${
+                  className={`relative flex flex-col items-center justify-center gap-0.5 px-0.5 py-2 transition-colors duration-150 ${
                     active
                       ? "bg-brand text-brand-ink"
                       : "text-[#b9b8b0] active:text-[#fbfbf9]"
@@ -132,6 +136,7 @@ export default function NavBar({
                   <span className={`text-[9px] font-medium leading-none truncate w-full text-center ${active ? "" : "opacity-80"}`}>
                     {n.label}
                   </span>
+                  <LinkPending />
                 </Link>
               </li>
             );

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Home as HomeIcon, Users as UsersIcon, Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { Badge, Card, LinkButton, PageHeader } from "@/components/ui";
+import LinkPending from "@/components/LinkPending";
 import { formatCurrency, formatDate } from "@/lib/format";
 import {
   BUYER_PIPELINE_STATUSES,
@@ -17,6 +18,8 @@ import {
 
 export const dynamic = "force-dynamic";
 
+type PipelineContact = Pick<Contact, "id" | "display_name">;
+
 export default async function PipelinePage() {
   const supabase = await createClient();
   const [{ data: listingRows }, { data: buyerRows }, { data: contactRows }] =
@@ -28,13 +31,13 @@ export default async function PipelinePage() {
         .order("updated_at", { ascending: false }),
       supabase
         .from("contacts")
-        .select("id, display_name, first_name, last_name, emails, phones"),
+        .select("id, display_name"),
     ]);
 
   const listings = (listingRows ?? []) as Listing[];
   const buyers = (buyerRows ?? []) as BuyerEngagement[];
-  const contactsById = new Map<string, Contact>(
-    (contactRows ?? []).map((c) => [c.id, c as Contact])
+  const contactsById = new Map<string, PipelineContact>(
+    (contactRows ?? []).map((c) => [c.id, c as PipelineContact])
   );
 
   const activeListings = listings.filter(
@@ -128,7 +131,10 @@ export default async function PipelinePage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             {LISTING_PIPELINE_STATUSES.map((status) => (
-              <Card key={status} className="p-3 space-y-2">
+              <Card
+                key={status}
+                className={`p-3 space-y-2 ${(listingsByStatus.get(status) ?? []).length === 0 ? "hidden md:block" : ""}`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="eyebrow">{LISTING_STATUS_LABELS[status]}</span>
                   <span className="text-xs text-soft">
@@ -175,7 +181,10 @@ export default async function PipelinePage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
             {BUYER_PIPELINE_STATUSES.map((status) => (
-              <Card key={status} className="p-3 space-y-2">
+              <Card
+                key={status}
+                className={`p-3 space-y-2 ${(buyersByStatus.get(status) ?? []).length === 0 ? "hidden md:block" : ""}`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="eyebrow">{BUYER_STATUS_LABELS[status]}</span>
                   <span className="text-xs text-soft">
@@ -222,7 +231,7 @@ function ListingCard({
   contact,
 }: {
   listing: Listing;
-  contact: Contact | undefined;
+  contact: PipelineContact | undefined;
 }) {
   const price = listing.current_price ?? listing.list_price;
   const priceDropped =
@@ -235,7 +244,7 @@ function ListingCard({
   return (
     <Link
       href={`/pipeline/listings/${listing.id}`}
-      className="block bg-background border border-border p-3 space-y-2 hover:border-foreground"
+      className="relative block bg-background border border-border p-3 space-y-2 hover:border-foreground"
     >
       <div>
         <div className="text-sm font-medium leading-tight">{listing.address}</div>
@@ -261,6 +270,7 @@ function ListingCard({
           )}
         </div>
       )}
+      <LinkPending />
     </Link>
   );
 }
@@ -270,7 +280,7 @@ function BuyerCard({
   contact,
 }: {
   buyer: BuyerEngagement;
-  contact: Contact | undefined;
+  contact: PipelineContact | undefined;
 }) {
   const budget =
     buyer.budget_max != null
@@ -282,7 +292,7 @@ function BuyerCard({
   return (
     <Link
       href={`/pipeline/buyers/${buyer.id}`}
-      className="block bg-background border border-border p-3 space-y-2 hover:border-foreground"
+      className="relative block bg-background border border-border p-3 space-y-2 hover:border-foreground"
     >
       <div>
         <div className="text-sm font-medium">
@@ -313,6 +323,7 @@ function BuyerCard({
           )}
         </div>
       )}
+      <LinkPending />
     </Link>
   );
 }
