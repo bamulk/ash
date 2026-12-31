@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { UserCog, Plus, AlertTriangle } from "lucide-react";
+import { UserCog, Plus, AlertTriangle, MessageCircle, ChevronRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionProfile } from "@/lib/session";
 import { PageHeader, Card, Badge, Field, Input, Select } from "@/components/ui";
@@ -75,6 +76,17 @@ export default async function TeamPage() {
           );
         })}
       </Card>
+
+      <Link href="/muse" className="block">
+        <Card className="flex min-h-11 items-center gap-3 p-4 hover:bg-sand transition-colors">
+          <MessageCircle size={16} className="shrink-0 text-brand" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium text-foreground">Connect Muse</div>
+            <div className="text-xs text-muted">Add and look up clients by asking Muse on your phone.</div>
+          </div>
+          <ChevronRight size={16} className="shrink-0 text-muted" />
+        </Card>
+      </Link>
 
       {hasServiceKey && (
         <Card className="p-5">

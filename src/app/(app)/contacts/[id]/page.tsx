@@ -113,7 +113,21 @@ export default async function ContactDetailPage({
     campaigns: { id: string; name: string; scheduled_date: string | null; kind: string } | null;
   }[];
 
-  const updateAction = updateContactAction.bind(null, id);
+  // What the form was rendered with, so Save writes only what was changed.
+  const updateAction = updateContactAction.bind(null, id, {
+    first_name: c.first_name,
+    last_name: c.last_name,
+    display_name: c.display_name,
+    emails: c.emails ?? [],
+    phones: c.phones ?? [],
+    street: c.street,
+    city: c.city,
+    state: c.state,
+    zip: c.zip,
+    role: c.role,
+    birthday: c.birthday,
+    notes: c.notes,
+  });
   const deleteAction = deleteContactAction.bind(null, id);
 
   const fullAddress = [c.street, c.city, c.state, c.zip].filter(Boolean).join(", ");

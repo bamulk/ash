@@ -203,6 +203,11 @@ drop policy if exists "profiles_admin_delete" on public.profiles;
 create policy "profiles_admin_delete" on public.profiles
   for delete using (public.is_admin());
 
+-- Nobody changes a profile (their role included) with their own sign-in.
+-- The Team page does it on the server with the service role, after checking for an admin.
+revoke update on table public.profiles from public, anon, authenticated;
+grant update on table public.profiles to service_role;
+
 -- All business tables: any authenticated user can CRUD (small trusted team).
 do $$
 declare t text;

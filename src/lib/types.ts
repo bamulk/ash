@@ -338,3 +338,58 @@ export type Profile = {
   role: "admin" | "member";
   created_at: string;
 };
+
+// ---------------- Muse connector (src/lib/muse, supabase/muse_connector.sql) ----------------
+
+export type MuseChangeKind = "add_client" | "update_client" | "add_home";
+
+/** A connector_changes row as the Muse page reads it. */
+export type MuseChange = {
+  id: string;
+  at: string;
+  user_id: string | null;
+  kind: MuseChangeKind;
+  record_id: string;
+  title: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown>;
+  undone_at: string | null;
+};
+
+/** The person's key in use (connector_keys, never its hash). */
+export type MuseKeyRow = {
+  id: string;
+  last4: string;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+};
+
+/** What the Muse page's connect card shows. Dates already in words. */
+export type MuseConnection =
+  | { connected: false }
+  | {
+      connected: true;
+      last4: string;
+      lastUsed: string | null;
+      endsOn: string;
+      /** "soon": within 14 days of the end; "expired": past it. */
+      ending: "no" | "soon" | "expired";
+    };
+
+/** One row of "Changes from Muse", ready to show. */
+export type MuseChangeView = {
+  id: string;
+  kind: MuseChangeKind;
+  heading: string;
+  href: string;
+  when: string;
+  askedBy: string | null;
+  fields: { label: string; was?: string | string[]; now?: string | string[] }[];
+  undone: boolean;
+  /** For the confirm question. */
+  title: string;
+};
+
+export type MuseKeyResult = { ok: true; key: string; last4: string; endsOn: string } | { ok: false; error: string };
+export type MuseActionResult = { ok: true; message?: string } | { ok: false; error: string };

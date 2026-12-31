@@ -30,7 +30,7 @@ function buildItems(isAdmin: boolean): Item[] {
     { href: "/marketing", label: "Marketing", icon: Megaphone, match: (p) => p.startsWith("/marketing") },
   ];
   if (isAdmin) {
-    items.push({ href: "/team", label: "Team", icon: UserCog, match: (p) => p.startsWith("/team") });
+    items.push({ href: "/team", label: "Team", icon: UserCog, match: (p) => p.startsWith("/team") || p.startsWith("/muse") });
   }
   return items;
 }

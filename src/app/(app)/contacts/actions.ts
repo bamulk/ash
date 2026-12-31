@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { CONTACT_EDIT_COLUMNS, mergeContactEdit, type ContactEditFields } from "@/lib/contact-merge";
 import { fetchAvm, contactAddress, isRentCastConfigured } from "@/lib/rentcast";
 import {
   isAnthropicConfigured,
@@ -40,7 +41,8 @@ function contactFields(formData: FormData) {
     zip: str(formData.get("zip")),
     role: roleRaw === "" ? null : roleRaw,
     birthday: str(formData.get("birthday")),
-    notes: str(formData.get("notes")),
+    // Saved with LF line breaks (the browser sends CRLF).
+    notes: str(formData.get("notes"))?.replace(/\r\n?/g, "\n") ?? null,
   };
 }
 
@@ -58,12 +60,27 @@ export async function createContactAction(formData: FormData) {
   redirect(`/contacts/${data.id}`);
 }
 
-export async function updateContactAction(id: string, formData: FormData) {
+/**
+ * Save the client form. `base` is what the page was rendered with: only the
+ * fields the form changed from it are written, merged with the row as it is
+ * now, so a change Muse (or the other person) saved after the page opened is
+ * kept (src/lib/contact-merge.ts).
+ */
+export async function updateContactAction(id: string, base: ContactEditFields, formData: FormData) {
   const supabase = await createClient();
   const fields = contactFields(formData);
   if (!fields.display_name) throw new Error("Name is required");
-  const { error } = await supabase.from("contacts").update(fields).eq("id", id);
-  if (error) throw new Error(error.message);
+  const { data: current, error: readError } = await supabase
+    .from("contacts")
+    .select(CONTACT_EDIT_COLUMNS)
+    .eq("id", id)
+    .single();
+  if (readError) throw new Error(readError.message);
+  const write = mergeContactEdit(base, fields, current as ContactEditFields);
+  if (Object.keys(write).length > 0) {
+    const { error } = await supabase.from("contacts").update(write).eq("id", id);
+    if (error) throw new Error(error.message);
+  }
   revalidatePath(`/contacts/${id}`);
   revalidatePath("/contacts");
 }

@@ -39,7 +39,11 @@ export default function ContactForm({
         <Field label="Phones" hint="Comma-separated for multiple.">
           <Input name="phones" defaultValue={(c.phones ?? []).join(", ")} />
         </Field>
+        {/* Keyed on the saved address: it keeps its values in state, so a
+            refresh with new values (a change saved elsewhere) starts it over
+            rather than leaving the old ones looking like an edit. */}
         <AddressAutocomplete
+          key={[c.street, c.city, c.state, c.zip].map((v) => v ?? "").join("|")}
           defaultStreet={c.street ?? ""}
           defaultCity={c.city ?? ""}
           defaultState={c.state ?? ""}

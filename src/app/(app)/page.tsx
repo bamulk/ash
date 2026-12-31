@@ -7,6 +7,7 @@ import {
   TrendingDown,
   TrendingUp,
   Percent,
+  MessageCircle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionProfile } from "@/lib/session";
@@ -14,6 +15,7 @@ import { Card, LinkButton } from "@/components/ui";
 import { formatCurrency, formatCurrencyShort, formatDate } from "@/lib/format";
 import type { Contact, Transaction } from "@/lib/types";
 import { getPmmsRates } from "@/lib/freddie-pmms";
+import { museStore } from "@/lib/muse/store";
 
 export const dynamic = "force-dynamic";
 
@@ -120,6 +122,7 @@ export default async function Dashboard() {
     { data: listingRows },
     { data: buyerRows },
     rates,
+    museWeek,
   ] = await Promise.all([
     getSessionProfile(),
     supabase.from("contacts").select("id, display_name, role"),
@@ -143,6 +146,11 @@ export default async function Dashboard() {
         "pending",
       ]),
     getPmmsRates(),
+    // What Muse saved this week. The user's own client: admins only (RLS),
+    // and a failed read shows nothing.
+    museStore(supabase)
+      .weekSummary(now)
+      .catch(() => null),
   ]);
 
   const firstName = (session.fullName || "").split(" ")[0] || "there";
@@ -220,6 +228,22 @@ export default async function Dashboard() {
           </LinkButton>
         </div>
       </div>
+
+      {museWeek && museWeek.count > 0 && (
+        <Link href="/muse" className="block">
+          <Card className="flex min-h-11 items-center gap-3 px-4 py-3 hover:bg-sand transition-colors">
+            <MessageCircle size={16} className="shrink-0 text-brand" />
+            <div className="min-w-0 flex-1 text-sm">
+              <span className="font-medium text-foreground">
+                Muse saved {museWeek.count} {museWeek.count === 1 ? "change" : "changes"} this week
+              </span>
+              {museWeek.latestTitle && (
+                <span className="block text-muted truncate">Latest: {museWeek.latestTitle}</span>
+              )}
+            </div>
+          </Card>
+        </Link>
+      )}
 
       {/* The four numbers that tell her where things stand. */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

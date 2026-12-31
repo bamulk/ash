@@ -47,10 +47,14 @@ export async function proxy(request: NextRequest) {
   // The public lead-capture API and the Vercel cron are both guarded by
   // their own shared secrets (WEBSITE_LEAD_SECRET / CRON_SECRET) rather
   // than a Supabase session, so they stay out of the auth redirect.
+  // The Muse connector (exactly /api/mcp) is guarded by its own key in the
+  // Authorization header, checked in the database on every request, and
+  // never reads the session.
   const isPublicRoute =
     pathname.startsWith("/unsubscribe/") ||
     pathname.startsWith("/api/leads/") ||
-    pathname.startsWith("/api/cron/");
+    pathname.startsWith("/api/cron/") ||
+    pathname === "/api/mcp";
 
   // A redirect is a brand-new response. If getClaims() refreshed the
   // session, the new cookies sit on `response` and must go out with the
