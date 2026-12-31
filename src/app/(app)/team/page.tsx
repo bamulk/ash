@@ -82,7 +82,7 @@ export default async function TeamPage() {
           <MessageCircle size={16} className="shrink-0 text-brand" />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium text-foreground">Connect Muse</div>
-            <div className="text-xs text-muted">Add and look up clients by asking Muse on your phone.</div>
+            <div className="text-xs text-muted">Look up and change clients and your pipeline by asking Muse on your phone.</div>
           </div>
           <ChevronRight size={16} className="shrink-0 text-muted" />
         </Card>

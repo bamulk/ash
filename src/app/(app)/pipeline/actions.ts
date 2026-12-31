@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { mergeNotes } from "@/lib/contact-merge";
+import { mergeListingEdit, type ListingEditFields } from "@/lib/listing-merge";
 import type { BuyerStatus, ListingStatus } from "@/lib/types";
 
 function str(v: FormDataEntryValue | null): string | null {
@@ -62,12 +64,21 @@ export async function createListingAction(formData: FormData) {
   redirect(`/pipeline/listings/${data.id}`);
 }
 
-export async function updateListingAction(id: string, formData: FormData) {
+/**
+ * Save the home form. `base` is what the page was rendered with: only the
+ * fields the form changed from it are written, so a change Muse (or the other
+ * person) saved after the page opened is kept (src/lib/listing-merge.ts).
+ * Never the notes: the Notes box saves those (updateListingNotesAction).
+ */
+export async function updateListingAction(id: string, base: ListingEditFields, formData: FormData) {
   const supabase = await createClient();
   const fields = listingFields(formData);
   if (!fields.address) throw new Error("Address is required");
-  const { error } = await supabase.from("listings").update(fields).eq("id", id);
-  if (error) throw new Error(error.message);
+  const write = mergeListingEdit(base, fields);
+  if (Object.keys(write).length > 0) {
+    const { error } = await supabase.from("listings").update(write).eq("id", id);
+    if (error) throw new Error(error.message);
+  }
   revalidatePath(`/pipeline/listings/${id}`);
   revalidatePath("/pipeline");
 }
@@ -309,11 +320,27 @@ export async function deleteListingTaskAction(listingId: string, taskId: string)
  * Standalone notes updater so the dedicated Notes panel on the listing
  * detail page can save without hauling the whole edit form through
  * useActionState or re-validating every other field.
+ *
+ * notes_base is the saved text the typing started from: a note added since
+ * (by Muse) is kept below what was typed (mergeNotes, the client form's
+ * rule). Saved with LF line breaks; answers the notes as saved.
  */
-export async function updateListingNotesAction(id: string, formData: FormData) {
-  const notes = str(formData.get("notes"));
+export async function updateListingNotesAction(id: string, formData: FormData): Promise<{ notes: string }> {
+  const notes = str(formData.get("notes"))?.replace(/\r\n?/g, "\n") ?? null;
+  const baseRaw = formData.get("notes_base");
   const supabase = await createClient();
-  const { error } = await supabase.from("listings").update({ notes }).eq("id", id);
+  let write = notes;
+  if (baseRaw !== null) {
+    const { data: current, error: readError } = await supabase
+      .from("listings")
+      .select("notes")
+      .eq("id", id)
+      .single();
+    if (readError) throw new Error(readError.message);
+    write = mergeNotes(String(baseRaw), notes, (current as { notes: string | null }).notes);
+  }
+  const { error } = await supabase.from("listings").update({ notes: write }).eq("id", id);
   if (error) throw new Error(error.message);
   revalidatePath(`/pipeline/listings/${id}`);
+  return { notes: write ?? "" };
 }

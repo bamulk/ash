@@ -1,18 +1,40 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui";
 
+/**
+ * The Notes box. It posts notes_base, the saved text the typing started
+ * from, so the action can keep a note added since (by Muse). An action may
+ * answer { notes }: the notes as saved, shown when nothing was typed
+ * meanwhile. One that answers nothing (the buyer page) works as before.
+ */
 export default function NotesPanel({
   initialNotes,
   action,
 }: {
   initialNotes: string;
-  action: (formData: FormData) => void | Promise<void>;
+  action: (formData: FormData) => void | Promise<void | { notes: string }>;
 }) {
   const [notes, setNotes] = useState(initialNotes);
   const [savedNotes, setSavedNotes] = useState(initialNotes);
+  const [prevInitial, setPrevInitial] = useState(initialNotes);
   const dirty = notes !== savedNotes;
+
+  // New notes from the page (a refresh) show when nothing is unsaved.
+  if (initialNotes !== prevInitial) {
+    setPrevInitial(initialNotes);
+    if (!dirty) {
+      setNotes(initialNotes);
+      setSavedNotes(initialNotes);
+    }
+  }
+
+  // The text in the box now, for after a save finishes.
+  const latest = useRef(notes);
+  useEffect(() => {
+    latest.current = notes;
+  }, [notes]);
 
   return (
     <Card className="p-0 overflow-hidden">
@@ -24,11 +46,19 @@ export default function NotesPanel({
       </div>
       <form
         action={async (formData) => {
-          await action(formData);
-          setSavedNotes(notes);
+          const submitted = notes;
+          const result = await action(formData);
+          if (latest.current === submitted && result && typeof result.notes === "string") {
+            latest.current = result.notes;
+            setNotes(result.notes);
+            setSavedNotes(result.notes);
+          } else {
+            setSavedNotes(submitted);
+          }
         }}
         className="p-4 space-y-3"
       >
+        <input type="hidden" name="notes_base" value={savedNotes} />
         <textarea
           name="notes"
           value={notes}

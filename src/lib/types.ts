@@ -341,7 +341,7 @@ export type Profile = {
 
 // ---------------- Muse connector (src/lib/muse, supabase/muse_connector.sql) ----------------
 
-export type MuseChangeKind = "add_client" | "update_client" | "add_home";
+export type MuseChangeKind = "add_client" | "update_client" | "add_home" | "update_home";
 
 /** A connector_changes row as the Muse page reads it. */
 export type MuseChange = {

@@ -90,10 +90,16 @@ function changeView(
   const fields: MuseChangeView["fields"] = [];
   const after = c.after ?? {};
   const before = c.before ?? {};
-  if (c.kind === "update_client") {
+  if (c.kind === "update_client" || c.kind === "update_home") {
     for (const k of ordered(Object.keys(after))) {
       if (k === "notes") {
         fields.push({ label: "Note added", now: addedNote(before[k], after[k]) });
+      } else if (k === "contact_id") {
+        // The seller's names, both sides; left out when the names couldn't be read.
+        if (!sellers) continue;
+        const name = (v: unknown) =>
+          typeof v === "string" && v ? sellers.get(v) ?? "No longer in the app" : undefined;
+        fields.push({ label: "Seller", was: name(before[k]), now: name(after[k]) });
       } else {
         fields.push({ label: LABELS[k] ?? k, was: show(k, before[k]), now: show(k, after[k]) });
       }
@@ -122,14 +128,17 @@ function changeView(
   const heading =
     c.kind === "add_client"
       ? `Added ${c.title}`
-      : c.kind === "update_client"
+      : c.kind === "update_client" || c.kind === "update_home"
         ? `Changed ${c.title}`
         : `Added ${c.title} to the pipeline`;
   return {
     id: c.id,
     kind: c.kind,
     heading,
-    href: c.kind === "add_home" ? `/pipeline/listings/${c.record_id}` : `/contacts/${c.record_id}`,
+    href:
+      c.kind === "add_home" || c.kind === "update_home"
+        ? `/pipeline/listings/${c.record_id}`
+        : `/contacts/${c.record_id}`,
     when: pacificWhen(c.at, now),
     askedBy: names ? (c.user_id ? names.get(c.user_id) : null) ?? "Someone no longer on the team" : null,
     fields,
@@ -178,9 +187,15 @@ export default async function MusePage({
     const [key, rows, team] = await Promise.all([store.liveKey(user.id), store.latestChanges(show + 1), store.teamNames()]);
     connection = connectionOf(key, now);
     const names = team.length > 1 ? new Map(team.map((p) => [p.id, p.full_name || p.email])) : null;
+    // Sellers named in a home change: add_home's, and both sides of update_home's.
     const sellerIds = rows
-      .filter((c) => c.kind === "add_home")
-      .map((c) => c.after?.contact_id)
+      .flatMap((c) =>
+        c.kind === "add_home"
+          ? [c.after?.contact_id]
+          : c.kind === "update_home"
+            ? [c.before?.contact_id, c.after?.contact_id]
+            : [],
+      )
       .filter((v): v is string => typeof v === "string" && v !== "");
     let sellers: Map<string, string> | null = new Map();
     if (sellerIds.length) {
@@ -200,7 +215,7 @@ export default async function MusePage({
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Muse" subtitle="Add and look up clients by asking Muse on your phone." />
+      <PageHeader title="Muse" subtitle="Look up and change clients and your pipeline by asking Muse on your phone." />
 
       {failed ? (
         <Card className="p-4">

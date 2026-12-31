@@ -5,7 +5,8 @@
 
 const HOW_TO_USE = [
   "- When I ask about a client or my pipeline, look it up there. Don't guess.",
-  "- add_client, update_client and add_home save right away. Only use them when I ask, then read back what was saved. If you are told a client or home may already be there, ask me before adding it anyway.",
+  "- add_client, update_client, add_home and update_home save right away. Only use them when I ask, then read back what was saved. If you are told a client or home may already be there, ask me before adding it anyway.",
+  "- A home is marked sold in my app, not through you.",
   "- You can't delete, undo or send anything. I do that in my app, on its Muse page.",
   "- If a call fails or times out, check recent_changes before trying again.",
   "- Never open my app or its website yourself, and never ask me for my password.",

@@ -82,19 +82,29 @@ export function mergeContactEdit(
       : mergeList(base[k] ?? [], form[k] ?? [], cur, k === "emails" ? emailKey : phoneKey);
   }
 
-  if (!sameText(form.notes, base.notes)) {
-    const b = norm(base.notes);
-    const c = norm(current.notes);
-    if (c === b) {
-      out.notes = form.notes;
-    } else if (c.startsWith(b)) {
-      // Keep what was added since the page was opened (a Muse note).
-      const since = c.slice(b.length).trim();
-      out.notes = [norm(form.notes), since].filter(Boolean).join("\n\n") || null;
-    } else {
-      out.notes = form.notes;
-    }
-  }
+  if (!sameText(form.notes, base.notes)) out.notes = mergeNotes(base.notes, form.notes, current.notes);
 
   return out;
+}
+
+/**
+ * Notes edited on a page: `base` is the text the typing started from, `form`
+ * what was typed, `current` the notes saved now. When something was added
+ * after `base` since (a Muse note), it is kept below what was typed;
+ * otherwise what was typed is saved. Used by the client form and the home
+ * page's Notes box. The caller checks that form differs from base.
+ */
+export function mergeNotes(
+  base: string | null | undefined,
+  form: string | null,
+  current: string | null | undefined,
+): string | null {
+  const b = norm(base);
+  const c = norm(current);
+  if (c !== b && c.startsWith(b)) {
+    // Keep what was added since the page was opened (a Muse note).
+    const since = c.slice(b.length).trim();
+    return [norm(form), since].filter(Boolean).join("\n\n") || null;
+  }
+  return form;
 }

@@ -22,6 +22,7 @@ import {
   type ListingTask,
 } from "@/lib/types";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { listingEditBase } from "@/lib/listing-merge";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +48,8 @@ export default async function ListingDetailPage({
     ? ((contacts ?? []).find((c) => c.id === l.contact_id) as Contact | undefined)
     : undefined;
 
-  const update = updateListingAction.bind(null, id);
+  // What the form was rendered with, so Save writes only what was changed.
+  const update = updateListingAction.bind(null, id, listingEditBase(l));
   const del = deleteListingAction.bind(null, id);
   const toggleTask = toggleListingTaskAction.bind(null, id);
   const addTask = addListingTaskAction.bind(null, id);

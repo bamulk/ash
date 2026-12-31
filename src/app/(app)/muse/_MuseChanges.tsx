@@ -26,6 +26,7 @@ function Value({ v }: { v: string | string[] | undefined }) {
 function question(c: MuseChangeView): string {
   if (c.kind === "add_client") return `Undo this? ${c.title} is removed from Contacts.`;
   if (c.kind === "add_home") return `Undo this? ${c.title} is removed from the pipeline.`;
+  // update_client and update_home.
   return "Put the old details back?";
 }
 
@@ -48,7 +49,7 @@ function ChangeRow({ c }: { c: MuseChangeView }) {
     });
   }
 
-  const isUpdate = c.kind === "update_client";
+  const isUpdate = c.kind === "update_client" || c.kind === "update_home";
   return (
     <li className={`space-y-2 p-4 ${c.undone ? "opacity-60" : ""}`}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">

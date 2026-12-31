@@ -102,7 +102,7 @@ export type BuyerRow = {
 export type KeyCheck = { ok: true; keyId: string; userId: string } | { ok: false; why: "unknown" | "expired" };
 export type BeginCall = { ok: true; id: string } | { ok: false };
 
-/** What connector_add_client / _add_home / _update_client answer. */
+/** What connector_add_client / _add_home / _update_client / _update_home answer. */
 export type WriteResult =
   | { status: "saved" | "repeat"; change_id: string; record_id: string }
   | { status: "limit" | "seller_gone" | "gone" | "changed" };
@@ -221,6 +221,23 @@ export function museStore(db: SupabaseClient) {
         }),
       );
     },
+    async updateHome(
+      userId: string,
+      hash: string,
+      homeId: string,
+      before: Record<string, unknown>,
+      patch: Record<string, unknown>,
+    ): Promise<WriteResult> {
+      return writeResult(
+        await rpc("connector_update_home", {
+          p_user: userId,
+          p_hash: hash,
+          p_home: homeId,
+          p_before: before,
+          p_patch: patch,
+        }),
+      );
+    },
     async undo(userId: string, changeId: string): Promise<UndoStatus> {
       const r = await rpc("connector_undo", { p_user: userId, p_change: changeId });
       const s = r.status;
@@ -229,8 +246,9 @@ export function museStore(db: SupabaseClient) {
     },
     /** The same lookup as the functions' step 2: this request, saved in the
      *  last 10 minutes and not undone, and still holding: an added client or
-     *  home still there; a changed client still holding every value that
-     *  change saved (newest first, one that no longer holds is skipped). */
+     *  home still there; a changed client, or a changed home not sold since,
+     *  still holding every value that change saved (newest first, one that no
+     *  longer holds is skipped). */
     async findRepeat(userId: string, hash: string, now: Date): Promise<RepeatRow | null> {
       const since = new Date(now.getTime() - 10 * 60_000).toISOString();
       const { data, error } = await db
@@ -250,6 +268,16 @@ export function museStore(db: SupabaseClient) {
           if (le) fail("read listings", le);
           if (l) return { change_id: d.id, record_id: d.record_id, kind: d.kind };
           continue;
+        }
+        if (d.kind === "update_home") {
+          const { data: l, error: le } = await db.from("listings").select(LISTING_COLUMNS).eq("id", d.record_id).maybeSingle();
+          if (le) fail("read listings", le);
+          if (!l) continue;
+          const row = l as Record<string, unknown>;
+          if (row.status === "sold") continue;
+          const after = d.after ?? {};
+          if (!Object.keys(after).every((k) => sameValue(row[k], after[k]))) continue;
+          return { change_id: d.id, record_id: d.record_id, kind: d.kind };
         }
         const { data: c, error: ce } = await db.from("contacts").select(CLIENT_COLUMNS).eq("id", d.record_id).maybeSingle();
         if (ce) fail("read contacts", ce);

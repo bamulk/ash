@@ -22,8 +22,14 @@ export default function ListingForm({
   contacts: Pick<Contact, "id" | "display_name" | "role">[];
   submitLabel?: string;
 }) {
+  // The home's own seller is always listed, whatever their role: missing
+  // from the list, Save would quietly unlink them.
   const sellers = contacts.filter(
-    (c) => c.role === "seller" || c.role === "both" || c.role === null
+    (c) =>
+      c.role === "seller" ||
+      c.role === "both" ||
+      c.role === null ||
+      (!!listing?.contact_id && c.id === listing.contact_id)
   );
 
   return (
@@ -31,7 +37,11 @@ export default function ListingForm({
       <Card className="p-5 space-y-4">
         <h2 className="font-display text-lg">Property</h2>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          {/* Keyed on the saved address: it keeps its values in state, so a
+              refresh with new values (a change saved elsewhere) starts it over
+              rather than leaving the old ones looking like an edit. */}
           <AddressAutocomplete
+            key={[listing?.address, listing?.city, listing?.state, listing?.zip].map((v) => v ?? "").join("|")}
             streetName="address"
             streetLabel="Address"
             defaultStreet={listing?.address ?? ""}
@@ -120,8 +130,8 @@ export default function ListingForm({
             <Input type="date" name="next_action_date" defaultValue={listing?.next_action_date ?? ""} />
           </Field>
         </div>
-        {/* Notes live in their own panel above the form (NotesPanel). */}
-        <input type="hidden" name="notes" value={listing?.notes ?? ""} />
+        {/* Notes live in their own panel above the form (NotesPanel), which
+            saves them; this form never does. */}
       </Card>
 
       <div className="flex justify-end">
